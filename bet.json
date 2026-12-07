@@ -506,7 +506,7 @@
   {
     "quality": "B",
     "category": "Trang Bị Chiến Thuật",
-    "silhouette": "2x1",
+    "silhouette": "1x2",
     "value": 2500,
     "icon": ""
   },
@@ -954,7 +954,7 @@
   {
     "quality": "B",
     "category": "Vật Tư Công Nghiệp",
-    "silhouette": "2x1",
+    "silhouette": "1x2",
     "value": 9000,
     "icon": ""
   },
@@ -975,7 +975,7 @@
   {
     "quality": "B",
     "category": "Vật Tư Công Nghiệp",
-    "silhouette": "2x3",
+    "silhouette": "3x2",
     "value": 3500,
     "icon": ""
   },
@@ -1101,7 +1101,7 @@
   {
     "quality": "Z",
     "category": "Trang Sức Đá Quý",
-    "silhouette": "2x1",
+    "silhouette": "1x2",
     "value": 1500000,
     "icon": ""
   },
@@ -1115,14 +1115,14 @@
   {
     "quality": "Z",
     "category": "Trang Sức Đá Quý",
-    "silhouette": "2x1",
+    "silhouette": "1x2",
     "value": 1200000,
     "icon": ""
   },
   {
     "quality": "Z",
     "category": "Trang Sức Đá Quý",
-    "silhouette": "2x1",
+    "silhouette": "1x2",
     "value": 1100000,
     "icon": ""
   },
@@ -1164,7 +1164,7 @@
   {
     "quality": "S",
     "category": "Trang Sức Đá Quý",
-    "silhouette": "2x1",
+    "silhouette": "1x2",
     "value": 160000,
     "icon": ""
   },
@@ -1192,7 +1192,7 @@
   {
     "quality": "S",
     "category": "Trang Sức Đá Quý",
-    "silhouette": "2x1",
+    "silhouette": "1x2",
     "value": 135000,
     "icon": ""
   },
@@ -1388,7 +1388,7 @@
   {
     "quality": "C",
     "category": "Trang Sức Đá Quý",
-    "silhouette": "2x1",
+    "silhouette": "1x2",
     "value": 600,
     "icon": ""
   },
@@ -2018,7 +2018,7 @@
   {
     "quality": "S",
     "category": "Sưu Tầm Lưu Niệm",
-    "silhouette": "2x1",
+    "silhouette": "1x2",
     "value": 145000,
     "icon": ""
   },

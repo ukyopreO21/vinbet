@@ -604,13 +604,16 @@ function countMatchingCombinations(
   clues,
   knownGroups,
   feasibleBranches,
-  options
+  options,
+  priceOptions = []
 ) {
   const t0 = performance.now();
   const budgetMs = 950;
   let solverCount = 0;
   let concreteCount = 0n;
   let allExhausted = true;
+
+  const firstExactPrice = priceOptions.find((p) => p.areas && p.areas.length > 0);
 
   for (const branch of feasibleBranches) {
     const { qMax, seeds } = branch;
@@ -620,7 +623,6 @@ function countMatchingCombinations(
         : solverItems.filter((v) => QUALITY_RANK[v.quality] <= QUALITY_RANK[qMax]);
     const n = activeVars.length;
 
-    // Deduplicate seed vectors for this branch
     const uniqueSeeds = [];
     const seenKeys = new Set();
     for (const s of seeds) {
@@ -642,6 +644,18 @@ function countMatchingCombinations(
       continue;
     }
 
+    // If we have discretized (area, value) options, count inside the first one first for fast enumeration
+    const extraOpts =
+      firstExactPrice && priceOptions.length > 1
+        ? {
+            sense: highs.constants.objectiveSense.minimize,
+            fixedArea: firstExactPrice.areas[0],
+            minTotalValue: firstExactPrice.value,
+            maxTotalValue: firstExactPrice.value,
+            timeLimit: 0.7,
+          }
+        : { sense: highs.constants.objectiveSense.minimize, timeLimit: 0.7 };
+
     const model = highs.createModel();
     try {
       const { structurallyInfeasible, ubs } = populateBaseModel(
@@ -652,9 +666,13 @@ function countMatchingCombinations(
         knownGroups,
         qMax,
         options,
-        { sense: highs.constants.objectiveSense.minimize, timeLimit: 0.7 }
+        extraOpts
       );
       if (structurallyInfeasible) continue;
+
+      if (extraOpts.fixedArea !== undefined) {
+        allExhausted = false;
+      }
 
       for (const counts of uniqueSeeds) {
         addNoGoodCut(model, highs, counts, ubs);
@@ -846,10 +864,11 @@ export function solveCrateValue(
   knownItems = []
 ) {
   const knownGroups = aggregateKnownItems(knownItems);
+  const hasAvgCellClue = clues.some((c) => c.type === 'avg_value_per_cell_crate');
   const options = {
     minArea: rawOptions.minArea ?? DEFAULT_MIN_OCCUPIED_CELLS,
     maxArea: rawOptions.maxArea ?? DEFAULT_MAX_OCCUPIED_CELLS,
-    timeLimit: rawOptions.timeLimit ?? 3,
+    timeLimit: rawOptions.timeLimit ?? (hasAvgCellClue ? 1.5 : 3),
   };
 
   if (options.minArea > options.maxArea || options.minArea < 1 || options.maxArea > 120) {
@@ -1004,13 +1023,34 @@ export function solveCrateValue(
     options
   );
 
+  if (priceOptionsComplete && priceOptions.length > 0) {
+    globalMin = priceOptions[0].value;
+    globalMax = priceOptions[priceOptions.length - 1].value;
+    allExact = true;
+    const minAreas = priceOptions[0].areas;
+    const maxAreas = priceOptions[priceOptions.length - 1].areas;
+    bestMinSolution = {
+      ...bestMinSolution,
+      isExact: true,
+      totalValue: globalMin,
+      ...(minAreas?.length ? { totalArea: minAreas[0] } : {}),
+    };
+    bestMaxSolution = {
+      ...bestMaxSolution,
+      isExact: true,
+      totalValue: globalMax,
+      ...(maxAreas?.length ? { totalArea: maxAreas[maxAreas.length - 1] } : {}),
+    };
+  }
+
   const comboStats = countMatchingCombinations(
     highs,
     solverItems,
     clues,
     knownGroups,
     feasibleBranches,
-    options
+    options,
+    priceOptions
   );
 
   return {
