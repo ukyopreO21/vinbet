@@ -1,19 +1,28 @@
-# React + Vite
+# VinBet
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+VinBet - công cụ tính giá trị hòm đồ minigame Trùm đấu giá trong tựa game ZZZ phiên bản 3.4.
 
-Currently, two official plugins are available:
+## Cài đặt
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Cài đặt môi trường **Node.js** tại [nodejs.org](https://nodejs.org/).
+2. Tải mã nguồn & thực thi:
+    ```bash
+    git clone https://github.com/ukyopreO21/vinbet.git
+    cd vinbet
+    npm i
+    npm run dev
+    ```
+3. Truy cập `http://localhost:5173` trên trình duyệt.
 
-## React Compiler
+## Bộ tính toán được sử dụng
 
-The React Compiler is enabled on this template. See [this documentation](https://react.dev/learn/react-compiler) for more information.
+Sử dụng **HiGHS** (`highs` WebAssembly) để giải bài toán quy hoạch tuyến tính nguyên hỗn hợp (MILP) trực tiếp trên trình duyệt.
 
-Note: This will impact Vite dev & build performances.
-You can also try [the experimental native React Compiler support in plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md#rust-react-compiler) by using `compiler: true` in the plugin options instead of using the Babel plugin.
+## Lệnh CMD
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+| Lệnh              | Mô tả                                   |
+| :---------------- | :-------------------------------------- |
+| `npm run dev`     | Chạy máy chủ dev cục bộ                 |
+| `npm run build`   | Build bản production ra thư mục `dist/` |
+| `npm run preview` | Xem trước bản build production          |
+| `npm run lint`    | Kiểm tra code bằng ESLint               |
