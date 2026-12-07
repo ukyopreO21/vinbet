@@ -16,6 +16,13 @@ export const CLUE_TYPES = [
         params: ["area"],
     },
     {
+        id: "total_count_crate",
+        label: "Tổng số lượng vật sưu tầm là X",
+        shortLabel: "Tổng số món trong hòm",
+        description: "Tổng số lượng toàn bộ các vật phẩm có trong hòm đồ.",
+        params: ["count"],
+    },
+    {
         id: "count_by_quality",
         label: "Tổng số lượng vật sưu tầm phẩm chất X",
         shortLabel: "Số lượng theo phẩm chất",
@@ -133,6 +140,8 @@ export function formatClueText(clue) {
     switch (clue.type) {
         case "highest_quality":
             return `Phẩm chất cao nhất trong hòm: ${clue.quality}`;
+        case "total_count_crate":
+            return `Tổng số vật sưu tầm của hòm: ${fmtInt(clue.count)} món`;
         case "count_by_quality":
             return `Số lượng vật phẩm cấp ${clue.quality}: ${fmtInt(clue.count)} món`;
         case "count_by_category":

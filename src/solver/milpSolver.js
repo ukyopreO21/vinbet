@@ -195,6 +195,9 @@ function populateBaseModel(model, highs, activeVars, clues, knownGroups, qMax, o
       case 'highest_quality':
         addRowChecked(1, highs.infinity, (v) => (v.quality === clue.quality ? 1 : 0));
         break;
+      case 'total_count_crate':
+        addRowChecked(clue.count, clue.count, () => 1);
+        break;
       case 'count_by_quality':
         addRowChecked(clue.count, clue.count, (v) => (v.quality === clue.quality ? 1 : 0));
         break;
