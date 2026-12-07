@@ -1,80 +1,76 @@
-:root {
-  --bg-page: #0a0b0f;
-  --bg-panel: #12141b;
-  --bg-card: #181b24;
-  --bg-elevated: #202431;
-  --border: #2a2f3d;
-  --border-strong: #3a4154;
+@import "tailwindcss";
 
-  --text-primary: #f1f5f9;
-  --text-secondary: #9aa4b8;
-  --text-muted: #687387;
+@theme {
+	--color-page: #0a0b0f;
+	--color-panel: #12141b;
+	--color-card: #181b24;
+	--color-elevated: #202431;
+	--color-line: #2a2f3d;
+	--color-line-strong: #3a4154;
 
-  --volt: #d2ff00;
-  --volt-dim: rgba(210, 255, 0, 0.14);
-  --volt-border: rgba(210, 255, 0, 0.45);
-  --cyan: #22d3ee;
-  --cyan-dim: rgba(34, 211, 238, 0.14);
+	--color-ink-primary: #f1f5f9;
+	--color-ink-secondary: #9aa4b8;
+	--color-ink-muted: #687387;
 
-  --q-z: #ff4b6a;
-  --q-z-bg: rgba(255, 75, 106, 0.16);
-  --q-z-border: rgba(255, 75, 106, 0.55);
+	--color-volt: #d2ff00;
+	--color-volt-dim: rgba(210, 255, 0, 0.14);
+	--color-volt-border: rgba(210, 255, 0, 0.45);
+	--color-cyan: #22d3ee;
+	--color-cyan-dim: rgba(34, 211, 238, 0.14);
 
-  --q-s: #ffb800;
-  --q-s-bg: rgba(255, 184, 0, 0.16);
-  --q-s-border: rgba(255, 184, 0, 0.55);
+	--color-q-z: #ff4b6a;
+	--color-q-z-bg: rgba(255, 75, 106, 0.16);
+	--color-q-z-border: rgba(255, 75, 106, 0.55);
 
-  --q-a: #b46cff;
-  --q-a-bg: rgba(180, 108, 255, 0.16);
-  --q-a-border: rgba(180, 108, 255, 0.55);
+	--color-q-s: #ffb800;
+	--color-q-s-bg: rgba(255, 184, 0, 0.16);
+	--color-q-s-border: rgba(255, 184, 0, 0.55);
 
-  --q-b: #38bdf8;
-  --q-b-bg: rgba(56, 189, 248, 0.16);
-  --q-b-border: rgba(56, 189, 248, 0.5);
+	--color-q-a: #b46cff;
+	--color-q-a-bg: rgba(180, 108, 255, 0.16);
+	--color-q-a-border: rgba(180, 108, 255, 0.55);
 
-  --q-c: #34d399;
-  --q-c-bg: rgba(52, 211, 153, 0.15);
-  --q-c-border: rgba(52, 211, 153, 0.45);
+	--color-q-b: #38bdf8;
+	--color-q-b-bg: rgba(56, 189, 248, 0.16);
+	--color-q-b-border: rgba(56, 189, 248, 0.5);
 
-  --danger: #f87171;
-  --danger-bg: rgba(248, 113, 113, 0.12);
+	--color-q-c: #34d399;
+	--color-q-c-bg: rgba(52, 211, 153, 0.15);
+	--color-q-c-border: rgba(52, 211, 153, 0.45);
 
-  --font-sans: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+	--color-danger: #f87171;
+	--color-danger-bg: rgba(248, 113, 113, 0.12);
 
-  color-scheme: dark;
+	--font-sans: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
-* {
-  box-sizing: border-box;
+@layer base {
+	:root {
+		color-scheme: dark;
+	}
+
+	html,
+	body {
+		margin: 0;
+		padding: 0;
+		background-color: var(--color-page);
+		background-image:
+			radial-gradient(circle at 12% 0%, rgba(210, 255, 0, 0.06), transparent 36%),
+			radial-gradient(circle at 88% 8%, rgba(34, 211, 238, 0.05), transparent 34%);
+		color: var(--color-ink-primary);
+		font-family: var(--font-sans);
+		font-size: 14px;
+		line-height: 1.5;
+		-webkit-font-smoothing: antialiased;
+	}
+
+	#root {
+		min-height: 100vh;
+	}
 }
 
-html,
-body {
-  margin: 0;
-  padding: 0;
-  background-color: var(--bg-page);
-  background-image:
-    radial-gradient(circle at 12% 0%, rgba(210, 255, 0, 0.06), transparent 36%),
-    radial-gradient(circle at 88% 8%, rgba(34, 211, 238, 0.05), transparent 34%);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-}
-
-#root {
-  min-height: 100vh;
-}
-
-button,
-input,
-select {
-  font-family: inherit;
-}
-
-.mono {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+@utility mono {
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
 }

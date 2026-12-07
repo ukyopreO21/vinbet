@@ -8,7 +8,6 @@ import {
     SlidersHorizontal,
     TrendingUp,
 } from "lucide-react";
-import "./App.css";
 import {
     ALL_ITEMS,
     DEFAULT_MAX_OCCUPIED_CELLS,
@@ -119,29 +118,14 @@ export default function App() {
         return () => clearTimeout(timer);
     }, [clues, knownItems, options]);
 
-    const handleAddClue = (clue) => {
-        setClues((prev) => [...prev, clue]);
-    };
+    const handleAddClue = (clue) => setClues((prev) => [...prev, clue]);
+    const handleRemoveClue = (id) => setClues((prev) => prev.filter((c) => c.id !== id));
+    const handleClearClues = () => setClues([]);
 
-    const handleRemoveClue = (id) => {
-        setClues((prev) => prev.filter((c) => c.id !== id));
-    };
-
-    const handleClearClues = () => {
-        setClues([]);
-    };
-
-    const handleAddKnownItem = (item) => {
-        setKnownItems((prev) => [...prev, item]);
-    };
-
-    const handleRemoveKnownItem = (id) => {
+    const handleAddKnownItem = (item) => setKnownItems((prev) => [...prev, item]);
+    const handleRemoveKnownItem = (id) =>
         setKnownItems((prev) => prev.filter((it) => it.id !== id));
-    };
-
-    const handleClearKnownItems = () => {
-        setKnownItems([]);
-    };
+    const handleClearKnownItems = () => setKnownItems([]);
 
     const res = solveState.result;
     const isExactPoint = Boolean(res?.feasible && res?.isPointExact);
@@ -149,23 +133,35 @@ export default function App() {
     const midpoint = res?.feasible ? Math.round((res.minValue + res.maxValue) / 2) : 0;
 
     return (
-        <div className="app-shell">
-            <header className="topbar">
-                <div className="brand">
-                    <h1>VinBet</h1>
+        <div className="max-w-345 mx-auto px-5 pt-5 pb-12">
+            <header className="relative overflow-hidden flex flex-wrap items-center justify-between gap-4 px-5 py-4 bg-panel border border-line rounded-[14px] mb-5 before:content-[''] before:absolute before:top-0 before:left-0 before:right-0 before:h-0.75 before:bg-linear-to-r before:from-volt before:via-cyan before:to-q-z">
+                <div className="flex items-center gap-3.5">
+                    <h1 className="m-0 text-[19px] font-bold tracking-[-0.02em] text-ink-primary">
+                        VinBet
+                    </h1>
                 </div>
 
-                <nav className="nav-tabs" aria-label="Điều hướng chính">
+                <nav
+                    className="flex gap-2 bg-page p-1 rounded-[10px] border border-line"
+                    aria-label="Điều hướng chính">
                     <button
                         type="button"
-                        className={`nav-tab ${activeTab === "estimator" ? "active" : ""}`}
+                        className={`inline-flex items-center gap-1.75 px-3.5 py-2 rounded-[7px] text-[13px] font-semibold cursor-pointer transition-all duration-150 ${
+                            activeTab === "estimator"
+                                ? "bg-volt text-page"
+                                : "bg-transparent text-ink-secondary hover:text-ink-primary hover:bg-white/4"
+                        }`}
                         onClick={() => setActiveTab("estimator")}>
                         <Calculator size={15} />
                         Ước tính giá trị
                     </button>
                     <button
                         type="button"
-                        className={`nav-tab ${activeTab === "catalog" ? "active" : ""}`}
+                        className={`inline-flex items-center gap-1.75 px-3.5 py-2 rounded-[7px] text-[13px] font-semibold cursor-pointer transition-all duration-150 ${
+                            activeTab === "catalog"
+                                ? "bg-volt text-page"
+                                : "bg-transparent text-ink-secondary hover:text-ink-primary hover:bg-white/4"
+                        }`}
                         onClick={() => setActiveTab("catalog")}>
                         <Package size={15} />
                         Kho vật phẩm ({ALL_ITEMS.length})
@@ -176,7 +172,7 @@ export default function App() {
             {activeTab === "catalog" ? (
                 <ItemCatalog />
             ) : (
-                <main className="workspace-grid">
+                <main className="grid grid-cols-1 min-[1041px]:grid-cols-[minmax(360px,460px)_1fr] gap-5 items-start">
                     <section>
                         <ClueBuilder
                             clues={clues}
@@ -192,17 +188,19 @@ export default function App() {
                             onClearKnownItems={handleClearKnownItems}
                         />
 
-                        <div className="panel">
-                            <div className="panel-header">
-                                <h2 className="panel-title">
-                                    <SlidersHorizontal size={16} />
+                        <div className="bg-panel border border-line rounded-[14px] p-4.5 mt-4">
+                            <div className="flex items-center justify-between gap-2.5 mb-3.5">
+                                <h2 className="flex items-center gap-2 text-[14.5px] font-bold text-ink-primary m-0">
+                                    <SlidersHorizontal size={16} className="text-volt" />
                                     Cấu hình hòm đồ
                                 </h2>
                             </div>
 
-                            <div className="settings-grid">
-                                <div className="form-group" style={{ marginBottom: 0 }}>
-                                    <label className="form-label" htmlFor="min-area-input">
+                            <div className="grid grid-cols-1 min-[541px]:grid-cols-2 gap-2.5">
+                                <div>
+                                    <label
+                                        className="block text-xs font-semibold text-ink-secondary mb-1.5"
+                                        htmlFor="min-area-input">
                                         Số ô chiếm dụng tối thiểu
                                     </label>
                                     <input
@@ -210,7 +208,7 @@ export default function App() {
                                         type="number"
                                         min={1}
                                         max={120}
-                                        className="text-input mono"
+                                        className="w-full bg-card text-ink-primary border border-line rounded-[9px] px-3 py-2.25 text-[13.5px] outline-none transition-[border-color,box-shadow] duration-150 focus:border-volt focus:shadow-[0_0_0_2px_var(--color-volt-dim)] font-mono tabular-nums"
                                         value={options.minArea}
                                         onChange={(e) =>
                                             setOptions((o) => ({
@@ -224,8 +222,10 @@ export default function App() {
                                     />
                                 </div>
 
-                                <div className="form-group" style={{ marginBottom: 0 }}>
-                                    <label className="form-label" htmlFor="max-area-input">
+                                <div>
+                                    <label
+                                        className="block text-xs font-semibold text-ink-secondary mb-1.5"
+                                        htmlFor="max-area-input">
                                         Số ô chiếm dụng tối đa
                                     </label>
                                     <input
@@ -233,7 +233,7 @@ export default function App() {
                                         type="number"
                                         min={1}
                                         max={120}
-                                        className="text-input mono"
+                                        className="w-full bg-card text-ink-primary border border-line rounded-[9px] px-3 py-2.25 text-[13.5px] outline-none transition-[border-color,box-shadow] duration-150 focus:border-volt focus:shadow-[0_0_0_2px_var(--color-volt-dim)] font-mono tabular-nums"
                                         value={options.maxArea}
                                         onChange={(e) =>
                                             setOptions((o) => ({
@@ -252,129 +252,132 @@ export default function App() {
 
                     <section>
                         <div
-                            className={`result-hero ${
+                            className={`relative overflow-hidden bg-linear-to-br from-[#161923] to-[#11131a] border rounded-[14px] p-5 ${
                                 res?.feasible
                                     ? isExactPoint
-                                        ? "exact"
-                                        : ""
+                                        ? "border-volt-border shadow-[0_0_28px_rgba(210,255,0,0.08)]"
+                                        : "border-line-strong"
                                     : res
-                                      ? "infeasible"
-                                      : ""
+                                      ? "border-red-400/45"
+                                      : "border-line-strong"
                             }`}>
-                            <div className="result-status-row">
+                            <div className="flex items-center justify-between gap-2.5 mb-3 flex-wrap">
                                 <div>
                                     {solveState.loading ? (
-                                        <span className="status-pill range">
-                                            <span className="spinner" />
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-cyan-dim text-cyan border border-cyan-400/35">
+                                            <span className="w-3.5 h-3.5 border-2 border-volt/30 border-t-volt rounded-full animate-spin" />
                                             Đang tính toán tối ưu...
                                         </span>
                                     ) : solveState.error ? (
-                                        <span className="status-pill infeasible">
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-danger-bg text-danger border border-red-400/40">
                                             <AlertTriangle size={14} />
                                             {res?.timedOut
                                                 ? "HẾT THỜI GIAN TÍNH TOÁN"
                                                 : "KHÔNG CÓ NGHIỆM HỢP LỆ"}
                                         </span>
                                     ) : res?.empty ? (
-                                        <span className="status-pill range">CHƯA CÓ DỮ KIỆN</span>
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-cyan-dim text-cyan border border-cyan-400/35">
+                                            CHƯA CÓ DỮ KIỆN
+                                        </span>
                                     ) : res?.feasible ? (
                                         isExactPoint ? (
-                                            <span className="status-pill exact">
+                                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-volt text-page">
                                                 <CheckCircle2 size={14} />
                                                 CHÍNH XÁC 100%
                                             </span>
                                         ) : (
-                                            <span className="status-pill range">
+                                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-cyan-dim text-cyan border border-cyan-400/35">
                                                 <TrendingUp size={14} />
                                                 KHOẢNG GIÁ TRỊ KHẢ THI
                                             </span>
                                         )
                                     ) : (
-                                        <span className="status-pill infeasible">
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-danger-bg text-danger border border-red-400/40">
                                             <AlertTriangle size={14} />
-                                            KHÔNG CÓ NGHIỆM HỢP LỆ
+                                            {res?.timedOut
+                                                ? "HẾT THỜI GIAN TÍNH TOÁN"
+                                                : "KHÔNG CÓ NGHIỆM HỢP LỆ"}
                                         </span>
                                     )}
                                 </div>
 
                                 {solveState.elapsedMs !== null && !solveState.loading && (
-                                    <span
-                                        className="mono"
-                                        style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                                    <span className="font-mono tabular-nums text-xs text-ink-muted">
                                         MILP • {solveState.elapsedMs} ms
                                     </span>
                                 )}
                             </div>
 
                             {solveState.error ? (
-                                <p style={{ color: "var(--danger)", margin: 0 }}>
-                                    {solveState.error}
-                                </p>
+                                <p className="text-danger m-0">{solveState.error}</p>
                             ) : res?.empty ? (
-                                <p style={{ margin: "6px 0 0", color: "var(--text-secondary)" }}>
+                                <p className="mt-1.5 mb-0 text-ink-secondary">
                                     Chưa có gợi ý hoặc vật phẩm nào. Hãy thêm gợi ý hòm đồ hoặc vật
                                     phẩm đã biết ở cột bên trái để tính khoảng giá trị.
                                 </p>
                             ) : res?.feasible ? (
                                 <>
-                                    <div className="value-display">
+                                    <div className="flex flex-wrap items-baseline gap-3 mt-1.5 mb-3.5">
                                         {isExactPoint ? (
-                                            <span className="value-big">
+                                            <span className="font-mono tabular-nums text-[clamp(24px,3vw,34px)] font-bold tracking-[-0.02em] text-volt">
                                                 {formatCoin(res.minValue)}
                                             </span>
                                         ) : (
                                             <>
-                                                <span className="value-big">
+                                                <span className="font-mono tabular-nums text-[clamp(24px,3vw,34px)] font-bold tracking-[-0.02em] text-ink-primary">
                                                     {formatCoin(res.minValue)}
                                                 </span>
-                                                <span className="value-sep">—</span>
-                                                <span className="value-big">
+                                                <span className="text-[20px] text-ink-muted">
+                                                    —
+                                                </span>
+                                                <span className="font-mono tabular-nums text-[clamp(24px,3vw,34px)] font-bold tracking-[-0.02em] text-ink-primary">
                                                     {formatCoin(res.maxValue)}
                                                 </span>
                                             </>
                                         )}
-                                        <span className="value-unit">Xu</span>
+                                        <span className="text-[13px] text-ink-secondary font-semibold">
+                                            Xu
+                                        </span>
                                     </div>
 
                                     {!res.isExact && (
-                                        <p
-                                            style={{
-                                                color: "#fde68a",
-                                                fontSize: 12.5,
-                                                margin: "0 0 10px",
-                                            }}>
+                                        <p className="text-amber-200 text-[12.5px] mt-0 mb-2.5">
                                             Lưu ý: một số nhánh vượt quá giới hạn thời gian nên đây
                                             là cận tốt nhất tìm được.
                                         </p>
                                     )}
 
-                                    <div className="metrics-strip">
-                                        <div className="metric-box">
-                                            <div className="metric-box-label">
+                                    <div className="grid grid-cols-[repeat(auto-fit,minmax(145px,1fr))] gap-2.5 mt-3.5">
+                                        <div className="bg-page/55 border border-line rounded-[10px] px-3 py-2.5">
+                                            <div className="text-[11.5px] text-ink-muted mb-0.75">
                                                 Điểm giữa (Trung bình)
                                             </div>
-                                            <div className="metric-box-val">
+                                            <div className="font-mono tabular-nums text-sm font-bold text-ink-primary">
                                                 {formatCoin(midpoint)}
                                             </div>
                                         </div>
-                                        <div className="metric-box">
-                                            <div className="metric-box-label">Biên độ dao động</div>
-                                            <div className="metric-box-val">
+                                        <div className="bg-page/55 border border-line rounded-[10px] px-3 py-2.5">
+                                            <div className="text-[11.5px] text-ink-muted mb-0.75">
+                                                Biên độ dao động
+                                            </div>
+                                            <div className="font-mono tabular-nums text-sm font-bold text-ink-primary">
                                                 {formatCoin(spread)}
                                             </div>
                                         </div>
-                                        <div className="metric-box">
-                                            <div className="metric-box-label">Số ô (Min / Max)</div>
-                                            <div className="metric-box-val">
+                                        <div className="bg-page/55 border border-line rounded-[10px] px-3 py-2.5">
+                                            <div className="text-[11.5px] text-ink-muted mb-0.75">
+                                                Số ô (Min / Max)
+                                            </div>
+                                            <div className="font-mono tabular-nums text-sm font-bold text-ink-primary">
                                                 {res.minSolution.totalArea} /{" "}
                                                 {res.maxSolution.totalArea} ô
                                             </div>
                                         </div>
-                                        <div className="metric-box">
-                                            <div className="metric-box-label">
+                                        <div className="bg-page/55 border border-line rounded-[10px] px-3 py-2.5">
+                                            <div className="text-[11.5px] text-ink-muted mb-0.75">
                                                 Số món (Min / Max)
                                             </div>
-                                            <div className="metric-box-val">
+                                            <div className="font-mono tabular-nums text-sm font-bold text-ink-primary">
                                                 {res.minSolution.totalItems} /{" "}
                                                 {res.maxSolution.totalItems} món
                                             </div>
@@ -382,55 +385,56 @@ export default function App() {
                                     </div>
                                 </>
                             ) : res ? (
-                                <p style={{ margin: "6px 0 0", color: "var(--text-secondary)" }}>
-                                    {res.reason}
-                                </p>
+                                <p className="mt-1.5 mb-0 text-ink-secondary">{res.reason}</p>
                             ) : null}
                         </div>
 
                         {res?.feasible && res.scenarios.length > 1 && (
-                            <div className="panel" style={{ marginTop: 16 }}>
-                                <div className="panel-header">
-                                    <h2 className="panel-title">
-                                        <Layers size={16} />
+                            <div className="bg-panel border border-line rounded-[14px] p-4.5 mt-4">
+                                <div className="flex items-center justify-between gap-2.5 mb-3.5">
+                                    <h2 className="flex items-center gap-2 text-[14.5px] font-bold text-ink-primary m-0">
+                                        <Layers size={16} className="text-volt" />
                                         Phân tích theo Phẩm chất cao nhất có thể có
                                     </h2>
                                 </div>
-                                <table className="scenario-table">
+                                <table className="w-full border-collapse text-[13px]">
                                     <thead>
                                         <tr>
-                                            <th>Nếu cao nhất là</th>
-                                            <th>Trạng thái</th>
-                                            <th>Giá trị tối thiểu</th>
-                                            <th>Giá trị tối đa</th>
+                                            <th className="px-2.5 py-2.25 border-b border-line text-left text-[11.5px] font-semibold text-ink-muted uppercase">
+                                                Nếu cao nhất là
+                                            </th>
+                                            <th className="px-2.5 py-2.25 border-b border-line text-left text-[11.5px] font-semibold text-ink-muted uppercase">
+                                                Trạng thái
+                                            </th>
+                                            <th className="px-2.5 py-2.25 border-b border-line text-left text-[11.5px] font-semibold text-ink-muted uppercase">
+                                                Giá trị tối thiểu
+                                            </th>
+                                            <th className="px-2.5 py-2.25 border-b border-line text-left text-[11.5px] font-semibold text-ink-muted uppercase">
+                                                Giá trị tối đa
+                                            </th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {res.scenarios.map((sc) => (
-                                            <tr key={sc.qMax}>
-                                                <td>
+                                            <tr key={sc.qMax} className="group">
+                                                <td className="px-2.5 py-2.25 border-b border-line group-last:border-b-0">
                                                     <QualityBadge quality={sc.qMax} />
                                                 </td>
-                                                <td>
+                                                <td className="px-2.5 py-2.25 border-b border-line group-last:border-b-0">
                                                     {sc.feasible ? (
-                                                        <span
-                                                            style={{
-                                                                color: "var(--q-c)",
-                                                                fontWeight: 600,
-                                                            }}>
+                                                        <span className="text-q-c font-semibold">
                                                             Khả thi
                                                         </span>
                                                     ) : (
-                                                        <span
-                                                            style={{ color: "var(--text-muted)" }}>
+                                                        <span className="text-ink-muted">
                                                             Loại trừ
                                                         </span>
                                                     )}
                                                 </td>
-                                                <td className="mono">
+                                                <td className="px-2.5 py-2.25 border-b border-line group-last:border-b-0 font-mono tabular-nums">
                                                     {sc.feasible ? formatCoin(sc.minValue) : "—"}
                                                 </td>
-                                                <td className="mono">
+                                                <td className="px-2.5 py-2.25 border-b border-line group-last:border-b-0 font-mono tabular-nums">
                                                     {sc.feasible ? formatCoin(sc.maxValue) : "—"}
                                                 </td>
                                             </tr>
@@ -441,7 +445,7 @@ export default function App() {
                         )}
 
                         {res?.feasible && !res.empty && (
-                            <div style={{ marginTop: 16 }}>
+                            <div className="mt-4">
                                 <PriceOptionsPanel
                                     priceOptions={res.priceOptions}
                                     priceOptionsComplete={res.priceOptionsComplete}
