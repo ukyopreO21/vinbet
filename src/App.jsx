@@ -152,18 +152,7 @@ export default function App() {
         <div className="app-shell">
             <header className="topbar">
                 <div className="brand">
-                    {/* <div className="brand-mark">ZZZ</div>
-          <div> */}
                     <h1>VinBet</h1>
-                    {/* <p>
-              Lưới <span className="mono">12×10 = 120</span> ô • Diện tích khả dụng{' '}
-              <span className="mono">
-                {options.minArea}–{options.maxArea}
-              </span>{' '}
-              ô • <span className="mono">{ALL_ITEMS.length}</span> vật phẩm từ{' '}
-              <code>bet.json</code>
-            </p>
-          </div>*/}
                 </div>
 
                 <nav className="nav-tabs" aria-label="Điều hướng chính">
@@ -282,12 +271,12 @@ export default function App() {
                                     ) : solveState.error ? (
                                         <span className="status-pill infeasible">
                                             <AlertTriangle size={14} />
-                                            Lỗi bộ giải
+                                            {res?.timedOut
+                                                ? "HẾT THỜI GIAN TÍNH TOÁN"
+                                                : "KHÔNG CÓ NGHIỆM HỢP LỆ"}
                                         </span>
                                     ) : res?.empty ? (
-                                        <span className="status-pill range">
-                                            CHƯA CÓ DỮ KIỆN
-                                        </span>
+                                        <span className="status-pill range">CHƯA CÓ DỮ KIỆN</span>
                                     ) : res?.feasible ? (
                                         isExactPoint ? (
                                             <span className="status-pill exact">
@@ -458,7 +447,6 @@ export default function App() {
                                     priceOptionsComplete={res.priceOptionsComplete}
                                     minValue={res.minValue}
                                     maxValue={res.maxValue}
-                                    comboStats={res.comboStats}
                                 />
                             </div>
                         )}
