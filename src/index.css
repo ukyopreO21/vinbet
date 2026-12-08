@@ -54,10 +54,11 @@
 	body {
 		margin: 0;
 		padding: 0;
-		background-color: var(--color-page);
-		background-image:
-			radial-gradient(circle at 12% 0%, rgba(210, 255, 0, 0.06), transparent 36%),
-			radial-gradient(circle at 88% 8%, rgba(34, 211, 238, 0.05), transparent 34%);
+		background-image: url("background.png");
+		background-attachment: fixed;
+		background-position: center;
+		background-repeat: no-repeat;
+		background-size: cover;
 		color: var(--color-ink-primary);
 		font-family: var(--font-sans);
 		font-size: 14px;

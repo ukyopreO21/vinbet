@@ -1,18 +1,59 @@
 import { useMemo, useState } from "react";
-import { PackagePlus, Plus, RotateCcw, Trash2 } from "lucide-react";
-import { ALL_ITEMS, CATEGORIES, QUALITIES, SILHOUETTES, formatCoin } from "../data/items.js";
-import QualityBadge from "./QualityBadge.jsx";
+import { Box, Check, Plus, Search, Trash2, X } from "lucide-react";
+import { ALL_ITEMS, QUALITIES, QUALITY_RANK, formatCoin } from "../data/items.js";
+import ItemIcon from "./ItemIcon.jsx";
+import QualitySelector from "./QualitySelector.jsx";
 
-const QUALITY_PILL_ACTIVE = {
-    Z: "bg-q-z-bg border-q-z text-q-z",
-    S: "bg-q-s-bg border-q-s text-q-s",
-    A: "bg-q-a-bg border-q-a text-q-a",
-    B: "bg-q-b-bg border-q-b text-q-b",
-    C: "bg-q-c-bg border-q-c text-q-c",
-};
+function formatCompactCoin(value) {
+    if (value >= 1_000_000) {
+        const m = value / 1_000_000;
+        return `${
+            Number.isInteger(m)
+                ? m
+                : m
+                      .toFixed(2)
+                      .replace(/\.?0+$/, "")
+                      .replace(".", ",")
+        }M`;
+    }
+    if (value >= 1_000) {
+        const k = value / 1_000;
+        return `${Number.isInteger(k) ? k : k.toFixed(1).replace(/\.0$/, "").replace(".", ",")}k`;
+    }
+    return String(value);
+}
 
-const INPUT_CLASS =
-    "w-full bg-card text-ink-primary border border-line rounded-[9px] px-3 py-[9px] text-[13.5px] outline-none transition-[border-color,box-shadow] duration-150 focus:border-volt focus:shadow-[0_0_0_2px_var(--color-volt-dim)]";
+function getAreaFromSilhouette(sil) {
+    if (!sil) return null;
+    const [w, h] = String(sil).split("x").map(Number);
+    return Number.isFinite(w) && Number.isFinite(h) ? w * h : null;
+}
+
+function resolveDisplayVisual(entry) {
+    if (entry.icon) {
+        return { icon: entry.icon, fallbackLabel: "" };
+    }
+
+    const matches = ALL_ITEMS.filter((v) => {
+        if (entry.quality && v.quality !== entry.quality) return false;
+        if (entry.category && v.category !== entry.category) return false;
+        if (entry.silhouette && v.silhouette !== entry.silhouette) return false;
+        if (entry.mode === "exact" && entry.value !== null && v.value !== entry.value) {
+            return false;
+        }
+        return true;
+    });
+
+    const uniqueIcons = [...new Set(matches.map((m) => m.icon).filter(Boolean))];
+    if (uniqueIcons.length === 1) {
+        return { icon: uniqueIcons[0], fallbackLabel: "" };
+    }
+
+    return {
+        icon: "",
+        fallbackLabel: entry.silhouette ? entry.silhouette.replace("x", "×") : "?",
+    };
+}
 
 export default function KnownItemsBuilder({
     knownItems,
@@ -20,141 +61,323 @@ export default function KnownItemsBuilder({
     onRemoveKnownItem,
     onClearKnownItems,
 }) {
-    const [mode, setMode] = useState("exact");
+    const [entryMode, setEntryMode] = useState("visual"); // "visual" | "partial"
 
+    // Visual picker states
+    const [search, setSearch] = useState("");
     const [filterQuality, setFilterQuality] = useState("ALL");
     const [filterCategory, setFilterCategory] = useState("ALL");
     const [filterSilhouette, setFilterSilhouette] = useState("ALL");
-    const [selectedItemId, setSelectedItemId] = useState(() => ALL_ITEMS[0]?.id ?? 0);
-    const [exactCount, setExactCount] = useState(1);
+    const [selectedCatalogIdx, setSelectedCatalogIdx] = useState(0);
+    const [visualCount, setVisualCount] = useState(1);
 
+    // Partial attribute states
     const [partialQuality, setPartialQuality] = useState("");
     const [partialCategory, setPartialCategory] = useState("");
     const [partialSilhouette, setPartialSilhouette] = useState("");
+    const [partialValue, setPartialValue] = useState("");
     const [partialCount, setPartialCount] = useState(1);
 
-    const filteredExactItems = useMemo(() => {
-        return ALL_ITEMS.filter((it) => {
-            if (filterQuality !== "ALL" && it.quality !== filterQuality) return false;
-            if (filterCategory !== "ALL" && it.category !== filterCategory) return false;
-            if (filterSilhouette !== "ALL" && it.silhouette !== filterSilhouette) return false;
-            return true;
-        });
-    }, [filterQuality, filterCategory, filterSilhouette]);
+    const categories = useMemo(() => [...new Set(ALL_ITEMS.map((item) => item.category))], []);
 
-    const activeSelectedItem = useMemo(() => {
-        return (
-            filteredExactItems.find((it) => it.id === Number(selectedItemId)) ||
-            filteredExactItems[0] ||
-            null
+    const silhouettes = useMemo(() => {
+        const unique = [...new Set(ALL_ITEMS.map((item) => item.silhouette).filter(Boolean))];
+        return unique.sort((a, b) => {
+            const [aw, ah] = a.split("x").map(Number);
+            const [bw, bh] = b.split("x").map(Number);
+            return aw - bw || ah - bh;
+        });
+    }, []);
+
+    const sortedCatalog = useMemo(() => {
+        return [...ALL_ITEMS].sort(
+            (a, b) =>
+                (QUALITY_RANK[b.quality] || 0) - (QUALITY_RANK[a.quality] || 0) ||
+                b.value - a.value,
         );
-    }, [filteredExactItems, selectedItemId]);
+    }, []);
 
-    const hasAtLeastOnePartial = Boolean(partialQuality || partialCategory || partialSilhouette);
-
-    const partialMatches = useMemo(() => {
-        if (!hasAtLeastOnePartial) return [];
-        return ALL_ITEMS.filter((it) => {
-            if (partialQuality && it.quality !== partialQuality) return false;
-            if (partialCategory && it.category !== partialCategory) return false;
-            if (partialSilhouette && it.silhouette !== partialSilhouette) return false;
-            return true;
+    const filteredCatalog = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        return sortedCatalog.filter((item) => {
+            if (filterQuality !== "ALL" && item.quality !== filterQuality) return false;
+            if (filterCategory !== "ALL" && item.category !== filterCategory) return false;
+            if (filterSilhouette !== "ALL" && item.silhouette !== filterSilhouette) return false;
+            if (!q) return true;
+            return (
+                item.category.toLowerCase().includes(q) ||
+                item.silhouette.toLowerCase().includes(q) ||
+                String(item.value).includes(q) ||
+                formatCoin(item.value).toLowerCase().includes(q)
+            );
         });
-    }, [hasAtLeastOnePartial, partialQuality, partialCategory, partialSilhouette]);
+    }, [sortedCatalog, search, filterQuality, filterCategory, filterSilhouette]);
 
-    const partialPriceHint = useMemo(() => {
-        if (partialMatches.length === 0) return null;
-        const vals = partialMatches.map((it) => it.value);
-        const min = Math.min(...vals);
-        const max = Math.max(...vals);
-        return min === max ? `${formatCoin(min)} Xu` : `${formatCoin(min)} – ${formatCoin(max)} Xu`;
-    }, [partialMatches]);
+    const activeSelectedItem =
+        filteredCatalog[Math.min(selectedCatalogIdx, Math.max(0, filteredCatalog.length - 1))] ||
+        null;
 
-    const handleSubmitExact = (e) => {
+    const handleAddVisual = (e) => {
         e.preventDefault();
         if (!activeSelectedItem) return;
+        const count = Math.max(1, Math.min(120, Math.floor(Number(visualCount) || 1)));
+
         onAddKnownItem({
-            id: `ki-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             mode: "exact",
             quality: activeSelectedItem.quality,
             category: activeSelectedItem.category,
             silhouette: activeSelectedItem.silhouette,
             value: activeSelectedItem.value,
             icon: activeSelectedItem.icon || "",
-            count: Math.max(1, Math.floor(Number(exactCount) || 1)),
+            count,
         });
+        setVisualCount(1);
     };
 
-    const handleSubmitPartial = (e) => {
+    const canAddPartial = Boolean(
+        partialQuality || partialCategory || partialSilhouette || partialValue !== "",
+    );
+
+    const handleAddPartial = (e) => {
         e.preventDefault();
-        if (!hasAtLeastOnePartial || partialMatches.length === 0) return;
+        if (!canAddPartial) return;
+        const parsedVal = partialValue !== "" ? Number(partialValue) : null;
+        const isExact = parsedVal !== null && Number.isFinite(parsedVal) && parsedVal >= 0;
+        const count = Math.max(1, Math.min(120, Math.floor(Number(partialCount) || 1)));
+
+        const candidateMatches = ALL_ITEMS.filter((v) => {
+            if (partialQuality && v.quality !== partialQuality) return false;
+            if (partialCategory && v.category !== partialCategory) return false;
+            if (partialSilhouette && v.silhouette !== partialSilhouette) return false;
+            if (isExact && v.value !== parsedVal) return false;
+            return true;
+        });
+        const uniqueIcons = [...new Set(candidateMatches.map((m) => m.icon).filter(Boolean))];
+
         onAddKnownItem({
-            id: `ki-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            mode: "partial",
+            id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            mode: isExact ? "exact" : "partial",
             quality: partialQuality || null,
             category: partialCategory || null,
             silhouette: partialSilhouette || null,
-            count: Math.max(1, Math.floor(Number(partialCount) || 1)),
+            value: isExact ? parsedVal : null,
+            icon: uniqueIcons.length === 1 ? uniqueIcons[0] : "",
+            count,
         });
+
+        setPartialValue("");
+        setPartialCount(1);
     };
+
+    const totalKnownCount = knownItems.reduce(
+        (acc, it) => acc + Math.max(0, Math.floor(Number(it.count) || 0)),
+        0,
+    );
 
     return (
         <div className="bg-panel border border-line rounded-[14px] p-4.5 mt-4">
-            <div className="flex items-center justify-between gap-2.5 mb-3.5">
+            <div className="flex items-center justify-between gap-2.5 mb-3 flex-wrap">
                 <h2 className="flex items-center gap-2 text-[14.5px] font-bold text-ink-primary m-0">
-                    <PackagePlus size={16} className="text-volt" />
-                    Vật phẩm đã biết trong hòm
+                    <Box size={16} className="text-volt" />
+                    Vật phẩm trong hòm
+                    {totalKnownCount > 0 && (
+                        <span className="font-mono tabular-nums text-xs font-semibold px-2 py-0.5 rounded-full bg-volt-dim text-volt border border-volt-border">
+                            {totalKnownCount} món
+                        </span>
+                    )}
                 </h2>
-                {knownItems.length > 0 && (
+
+                <div className="flex items-center gap-1 bg-page p-0.5 rounded-lg border border-line">
                     <button
                         type="button"
-                        className="inline-flex items-center justify-center gap-1.75 px-2.5 py-1.25 rounded-[7px] border border-line bg-elevated text-ink-primary text-xs font-semibold cursor-pointer transition-all duration-150 hover:border-line-strong hover:bg-[#272c3b]"
-                        onClick={onClearKnownItems}
-                        title="Xóa toàn bộ vật phẩm đã thêm">
-                        <RotateCcw size={13} />
-                        Xóa hết
+                        onClick={() => setEntryMode("visual")}
+                        className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold cursor-pointer transition-colors ${
+                            entryMode === "visual"
+                                ? "bg-volt text-page"
+                                : "text-ink-secondary hover:text-ink-primary"
+                        }`}>
+                        Đã biết
                     </button>
-                )}
+                    <button
+                        type="button"
+                        onClick={() => setEntryMode("partial")}
+                        className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold cursor-pointer transition-colors ${
+                            entryMode === "partial"
+                                ? "bg-volt text-page"
+                                : "text-ink-secondary hover:text-ink-primary"
+                        }`}>
+                        Theo gợi ý
+                    </button>
+                </div>
             </div>
 
-            <div className="flex flex-wrap gap-1.5 mb-3.5">
-                <button
-                    type="button"
-                    className={`px-3 py-1.5 rounded-lg border text-[12.5px] font-semibold cursor-pointer transition-all duration-150 ${
-                        mode === "exact"
-                            ? "bg-volt-dim border-volt text-volt"
-                            : "border-line bg-card text-ink-secondary hover:border-line-strong hover:text-ink-primary"
-                    }`}
-                    onClick={() => setMode("exact")}>
-                    1. Chọn đúng sản phẩm (100%)
-                </button>
-                <button
-                    type="button"
-                    className={`px-3 py-1.5 rounded-lg border text-[12.5px] font-semibold cursor-pointer transition-all duration-150 ${
-                        mode === "partial"
-                            ? "bg-volt-dim border-volt text-volt"
-                            : "border-line bg-card text-ink-secondary hover:border-line-strong hover:text-ink-primary"
-                    }`}
-                    onClick={() => setMode("partial")}>
-                    2. Theo gợi ý (1–3 tiêu chí)
-                </button>
-            </div>
+            {entryMode === "visual" ? (
+                <form onSubmit={handleAddVisual} className="space-y-2.5">
+                    <QualitySelector
+                        compact
+                        includeAll
+                        value={filterQuality}
+                        onChange={(q) => {
+                            setFilterQuality(q);
+                            setSelectedCatalogIdx(0);
+                        }}
+                    />
 
-            {mode === "exact" ? (
-                <form onSubmit={handleSubmitExact}>
-                    <div className="grid grid-cols-1 min-[541px]:grid-cols-2 gap-2.5 mb-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_152px] gap-2">
+                        <select
+                            value={filterCategory}
+                            onChange={(e) => {
+                                setFilterCategory(e.target.value);
+                                setSelectedCatalogIdx(0);
+                            }}
+                            aria-label="Lọc phân loại vật phẩm đã biết"
+                            className="w-full bg-card text-ink-primary border border-line rounded-[9px] px-2.5 py-1.75 text-[12.5px] outline-none focus:border-volt">
+                            <option value="ALL">Tất cả phân loại</option>
+                            {categories.map((cat) => (
+                                <option key={cat} value={cat}>
+                                    {cat}
+                                </option>
+                            ))}
+                        </select>
+
+                        <select
+                            value={filterSilhouette}
+                            onChange={(e) => {
+                                setFilterSilhouette(e.target.value);
+                                setSelectedCatalogIdx(0);
+                            }}
+                            aria-label="Lọc kích thước vật phẩm đã biết"
+                            className="w-full bg-card text-ink-primary border border-line rounded-[9px] px-2.5 py-1.75 text-[12.5px] outline-none focus:border-volt">
+                            <option value="ALL">Mọi kích thước</option>
+                            {silhouettes.map((sil) => (
+                                <option key={sil} value={sil}>
+                                    {sil.replace("x", "×")}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+
+                    <div className="relative">
+                        <Search
+                            size={14}
+                            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none"
+                        />
+                        <input
+                            type="text"
+                            value={search}
+                            onChange={(e) => {
+                                setSearch(e.target.value);
+                                setSelectedCatalogIdx(0);
+                            }}
+                            placeholder="Tìm nhanh theo giá hoặc kích thước..."
+                            className="w-full bg-card text-ink-primary border border-line rounded-[9px] pl-8 pr-7 py-1.75 text-[12.5px] outline-none focus:border-volt"
+                        />
+                        {search && (
+                            <button
+                                type="button"
+                                onClick={() => setSearch("")}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink-primary cursor-pointer">
+                                <X size={13} />
+                            </button>
+                        )}
+                    </div>
+
+                    {filteredCatalog.length === 0 ? (
+                        <div className="bg-page/60 border border-line rounded-[10px] py-5 px-3 text-center text-xs text-ink-muted">
+                            Không có vật phẩm nào khớp bộ lọc.
+                        </div>
+                    ) : (
+                        <div className="max-h-56 overflow-y-auto pr-1 grid grid-cols-4 sm:grid-cols-5 gap-2 bg-page/55 border border-line rounded-[11px] p-2">
+                            {filteredCatalog.map((item, idx) => {
+                                const isSelected =
+                                    activeSelectedItem && item === activeSelectedItem;
+                                return (
+                                    <button
+                                        key={`${item.quality}-${item.category}-${item.silhouette}-${item.value}-${idx}`}
+                                        type="button"
+                                        onClick={() => setSelectedCatalogIdx(idx)}
+                                        className={`group relative flex flex-col items-center p-1 rounded-xl border transition-all cursor-pointer ${
+                                            isSelected
+                                                ? "bg-volt/12 border-volt ring-1 ring-volt"
+                                                : "bg-card/65 border-line hover:border-line-strong"
+                                        }`}
+                                        title={`${item.category} • ${item.silhouette.replace("x", "×")} • ${formatCoin(item.value)} Xu`}>
+                                        <div className="relative">
+                                            <ItemIcon
+                                                icon={item.icon}
+                                                quality={item.quality}
+                                                size="sm"
+                                            />
+                                            <span className="absolute top-0.5 left-0.5 px-1 rounded bg-black/75 font-mono text-[9.5px] font-semibold text-white/90 leading-tight">
+                                                {item.silhouette.replace("x", "×")}
+                                            </span>
+                                            {isSelected && (
+                                                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-volt text-page flex items-center justify-center">
+                                                    <Check size={10} strokeWidth={3} />
+                                                </span>
+                                            )}
+                                        </div>
+                                        <span className="mt-1 font-mono tabular-nums text-[10.5px] font-semibold text-ink-primary truncate max-w-full">
+                                            {formatCompactCoin(item.value)}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    {activeSelectedItem && (
+                        <div className="flex items-center justify-between gap-2.5 bg-card border border-line rounded-[10px] p-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <ItemIcon
+                                    icon={activeSelectedItem.icon}
+                                    quality={activeSelectedItem.quality}
+                                    size="sm"
+                                />
+                                <div className="min-w-0">
+                                    <div className="font-mono tabular-nums text-[13px] font-bold text-ink-primary truncate">
+                                        {formatCoin(activeSelectedItem.value)} Xu
+                                    </div>
+                                    <div className="text-[11.5px] text-ink-secondary truncate">
+                                        {activeSelectedItem.category} •{" "}
+                                        {activeSelectedItem.silhouette.replace("x", "×")}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                <input
+                                    type="number"
+                                    min={1}
+                                    max={120}
+                                    value={visualCount}
+                                    onChange={(e) => setVisualCount(e.target.value)}
+                                    aria-label="Số lượng"
+                                    className="w-14 bg-page text-ink-primary border border-line rounded-lg px-2 py-1.5 text-center font-mono tabular-nums text-[12.5px] outline-none focus:border-volt"
+                                />
+                                <button
+                                    type="submit"
+                                    className="inline-flex items-center gap-1 bg-volt text-page font-semibold rounded-lg px-3 py-1.5 text-[12.5px] cursor-pointer hover:brightness-105 transition">
+                                    <Plus size={14} />
+                                    Thêm
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </form>
+            ) : (
+                <form onSubmit={handleAddPartial} className="space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
                         <div>
-                            <label
-                                className="block text-xs font-semibold text-ink-secondary mb-1.5"
-                                htmlFor="ki-ex-q">
-                                Lọc phẩm chất
+                            <label className="block text-[11.5px] font-semibold text-ink-secondary mb-1">
+                                Phẩm chất
                             </label>
                             <select
-                                id="ki-ex-q"
-                                className={INPUT_CLASS}
-                                value={filterQuality}
-                                onChange={(e) => setFilterQuality(e.target.value)}>
-                                <option value="ALL">Tất cả</option>
+                                value={partialQuality}
+                                onChange={(e) => setPartialQuality(e.target.value)}
+                                className="w-full bg-card text-ink-primary border border-line rounded-[9px] px-2.5 py-2 text-[12.5px] outline-none focus:border-volt">
+                                <option value="">Bất kỳ</option>
                                 {QUALITIES.map((q) => (
                                     <option key={q} value={q}>
                                         Cấp {q}
@@ -164,316 +387,150 @@ export default function KnownItemsBuilder({
                         </div>
 
                         <div>
-                            <label
-                                className="block text-xs font-semibold text-ink-secondary mb-1.5"
-                                htmlFor="ki-ex-s">
-                                Lọc kích thước
+                            <label className="block text-[11.5px] font-semibold text-ink-secondary mb-1">
+                                Kích thước
                             </label>
                             <select
-                                id="ki-ex-s"
-                                className={`${INPUT_CLASS} font-mono tabular-nums`}
-                                value={filterSilhouette}
-                                onChange={(e) => setFilterSilhouette(e.target.value)}>
-                                <option value="ALL">Tất cả</option>
-                                {SILHOUETTES.map((s) => (
-                                    <option key={s} value={s}>
-                                        {s}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                    </div>
-
-                    <div className="mb-3">
-                        <label
-                            className="block text-xs font-semibold text-ink-secondary mb-1.5"
-                            htmlFor="ki-ex-c">
-                            Lọc phân loại
-                        </label>
-                        <select
-                            id="ki-ex-c"
-                            className={INPUT_CLASS}
-                            value={filterCategory}
-                            onChange={(e) => setFilterCategory(e.target.value)}>
-                            <option value="ALL">Tất cả phân loại</option>
-                            {CATEGORIES.map((c) => (
-                                <option key={c} value={c}>
-                                    {c}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-
-                    <div className="mb-3">
-                        <label
-                            className="block text-xs font-semibold text-ink-secondary mb-1.5"
-                            htmlFor="ki-ex-item">
-                            Chọn sản phẩm ({filteredExactItems.length} mẫu)
-                        </label>
-                        <select
-                            id="ki-ex-item"
-                            className={INPUT_CLASS}
-                            value={activeSelectedItem ? activeSelectedItem.id : ""}
-                            onChange={(e) => setSelectedItemId(Number(e.target.value))}
-                            disabled={filteredExactItems.length === 0}>
-                            {filteredExactItems.length === 0 ? (
-                                <option value="">Không có sản phẩm khớp bộ lọc</option>
-                            ) : (
-                                filteredExactItems.map((it) => (
-                                    <option key={it.id} value={it.id}>
-                                        [{it.quality}] {formatCoin(it.value)} Xu • {it.silhouette} •{" "}
-                                        {it.category}
-                                    </option>
-                                ))
-                            )}
-                        </select>
-                    </div>
-
-                    {activeSelectedItem && (
-                        <div className="flex items-center justify-between gap-2.5 px-3 py-2.5 mb-3 bg-elevated border border-line rounded-[10px]">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                                {activeSelectedItem.icon ? (
-                                    <img
-                                        src={activeSelectedItem.icon}
-                                        alt=""
-                                        className="w-8.5 h-8.5 object-contain rounded-md"
-                                    />
-                                ) : (
-                                    <span className="font-mono tabular-nums px-2 py-1 rounded-md bg-page border border-line-strong text-[12.5px] font-bold text-volt whitespace-nowrap">
-                                        {formatCoin(activeSelectedItem.value)} Xu
-                                    </span>
-                                )}
-                                <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5">
-                                        <QualityBadge quality={activeSelectedItem.quality} />
-                                        <span className="font-mono tabular-nums text-xs text-cyan">
-                                            {activeSelectedItem.silhouette}
-                                        </span>
-                                    </div>
-                                    <div className="text-xs text-ink-secondary truncate">
-                                        {activeSelectedItem.category}
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="w-19.5 shrink-0">
-                                <label
-                                    className="block text-xs font-semibold text-ink-secondary mb-0.75"
-                                    htmlFor="ki-ex-count">
-                                    Số lượng
-                                </label>
-                                <input
-                                    id="ki-ex-count"
-                                    type="number"
-                                    min={1}
-                                    max={120}
-                                    step={1}
-                                    className="w-full bg-card text-ink-primary border border-line rounded-[9px] px-2 py-1.5 text-[13.5px] outline-none transition-[border-color,box-shadow] duration-150 focus:border-volt focus:shadow-[0_0_0_2px_var(--color-volt-dim)] font-mono tabular-nums"
-                                    value={exactCount}
-                                    onChange={(e) => setExactCount(e.target.value)}
-                                    required
-                                />
-                            </div>
-                        </div>
-                    )}
-
-                    <button
-                        type="submit"
-                        className="w-full inline-flex items-center justify-center gap-1.75 px-3.5 py-2.25 rounded-[9px] border border-volt bg-volt text-page text-[13px] font-semibold cursor-pointer transition-all duration-150 hover:not-disabled:bg-[#dcff33] hover:not-disabled:border-[#dcff33] disabled:opacity-45 disabled:cursor-not-allowed"
-                        disabled={!activeSelectedItem}>
-                        <Plus size={16} />
-                        Thêm sản phẩm chắc chắn vào hòm
-                    </button>
-                </form>
-            ) : (
-                <form onSubmit={handleSubmitPartial}>
-                    <div className="text-[11.5px] text-ink-muted mt-0 mb-2.5 leading-[1.4]">
-                        Chọn ít nhất 1 trong 3 tiêu chí (Phẩm chất, Phân loại, Kích thước). Có thể
-                        để trống (“Bất kỳ”) các tiêu chí chưa biết.
-                    </div>
-
-                    <div className="mb-3">
-                        <label className="block text-xs font-semibold text-ink-secondary mb-1.5">
-                            Phẩm chất (tùy chọn)
-                        </label>
-                        <div className="flex flex-wrap gap-1.5">
-                            <button
-                                type="button"
-                                className={`px-3 py-1.5 rounded-lg border text-[12.5px] font-semibold cursor-pointer transition-all duration-150 ${
-                                    partialQuality === ""
-                                        ? "bg-volt-dim border-volt text-volt"
-                                        : "border-line bg-card text-ink-secondary hover:border-line-strong hover:text-ink-primary"
-                                }`}
-                                onClick={() => setPartialQuality("")}>
-                                Bất kỳ
-                            </button>
-                            {QUALITIES.map((q) => (
-                                <button
-                                    key={q}
-                                    type="button"
-                                    className={`px-3 py-1.5 rounded-lg border text-[12.5px] font-semibold cursor-pointer transition-all duration-150 ${
-                                        partialQuality === q
-                                            ? QUALITY_PILL_ACTIVE[q]
-                                            : "border-line bg-card text-ink-secondary hover:border-line-strong hover:text-ink-primary"
-                                    }`}
-                                    onClick={() => setPartialQuality(q)}>
-                                    {q}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="mb-3">
-                        <label
-                            className="block text-xs font-semibold text-ink-secondary mb-1.5"
-                            htmlFor="ki-pt-cat">
-                            Phân loại (tùy chọn)
-                        </label>
-                        <select
-                            id="ki-pt-cat"
-                            className={INPUT_CLASS}
-                            value={partialCategory}
-                            onChange={(e) => setPartialCategory(e.target.value)}>
-                            <option value="">Bất kỳ phân loại</option>
-                            {CATEGORIES.map((c) => (
-                                <option key={c} value={c}>
-                                    {c}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-
-                    <div className="grid grid-cols-1 min-[541px]:grid-cols-2 gap-2.5">
-                        <div className="mb-3">
-                            <label
-                                className="block text-xs font-semibold text-ink-secondary mb-1.5"
-                                htmlFor="ki-pt-sil">
-                                Kích thước (tùy chọn)
-                            </label>
-                            <select
-                                id="ki-pt-sil"
-                                className={`${INPUT_CLASS} font-mono tabular-nums`}
                                 value={partialSilhouette}
-                                onChange={(e) => setPartialSilhouette(e.target.value)}>
-                                <option value="">Bất kỳ kích thước</option>
-                                {SILHOUETTES.map((s) => (
-                                    <option key={s} value={s}>
-                                        {s}
+                                onChange={(e) => setPartialSilhouette(e.target.value)}
+                                className="w-full bg-card text-ink-primary border border-line rounded-[9px] px-2.5 py-2 text-[12.5px] outline-none focus:border-volt">
+                                <option value="">Bất kỳ</option>
+                                {silhouettes.map((sil) => (
+                                    <option key={sil} value={sil}>
+                                        {sil.replace("x", "×")}
                                     </option>
                                 ))}
                             </select>
                         </div>
+                    </div>
 
-                        <div className="mb-3">
-                            <label
-                                className="block text-xs font-semibold text-ink-secondary mb-1.5"
-                                htmlFor="ki-pt-count">
+                    <div>
+                        <label className="block text-[11.5px] font-semibold text-ink-secondary mb-1">
+                            Phân loại
+                        </label>
+                        <select
+                            value={partialCategory}
+                            onChange={(e) => setPartialCategory(e.target.value)}
+                            className="w-full bg-card text-ink-primary border border-line rounded-[9px] px-2.5 py-2 text-[12.5px] outline-none focus:border-volt">
+                            <option value="">Bất kỳ phân loại</option>
+                            {categories.map((cat) => (
+                                <option key={cat} value={cat}>
+                                    {cat}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+
+                    <div className="grid grid-cols-[1fr_76px_auto] gap-2 items-end">
+                        <div>
+                            <label className="block text-[11.5px] font-semibold text-ink-secondary mb-1">
+                                Giá trị (tùy chọn)
+                            </label>
+                            <input
+                                type="number"
+                                min={0}
+                                step={50}
+                                value={partialValue}
+                                onChange={(e) => setPartialValue(e.target.value)}
+                                placeholder="Để trống nếu chưa rõ"
+                                className="w-full bg-card text-ink-primary border border-line rounded-[9px] px-2.5 py-2 font-mono tabular-nums text-[12.5px] outline-none focus:border-volt"
+                            />
+                        </div>
+
+                        <div>
+                            <label className="block text-[11.5px] font-semibold text-ink-secondary mb-1">
                                 Số lượng
                             </label>
                             <input
-                                id="ki-pt-count"
                                 type="number"
                                 min={1}
                                 max={120}
-                                step={1}
-                                className={`${INPUT_CLASS} font-mono tabular-nums`}
                                 value={partialCount}
                                 onChange={(e) => setPartialCount(e.target.value)}
-                                required
+                                className="w-full bg-card text-ink-primary border border-line rounded-[9px] px-2 py-2 text-center font-mono tabular-nums text-[12.5px] outline-none focus:border-volt"
                             />
                         </div>
-                    </div>
 
-                    <div
-                        className={`text-[11.5px] -mt-1 mb-2.5 leading-[1.4] ${
-                            !hasAtLeastOnePartial || partialMatches.length === 0
-                                ? "text-danger"
-                                : "text-ink-secondary"
-                        }`}>
-                        {!hasAtLeastOnePartial
-                            ? "Vui lòng chọn tối thiểu 1 trong 3 tiêu chí ở trên."
-                            : partialMatches.length === 0
-                              ? "Không có vật phẩm nào trong bet.json khớp tổ hợp tiêu chí này."
-                              : `Khớp ${partialMatches.length} mẫu trong bet.json (${partialPriceHint}).`}
+                        <button
+                            type="submit"
+                            disabled={!canAddPartial}
+                            className="inline-flex items-center gap-1 bg-volt text-page font-semibold rounded-[9px] px-3 py-2 text-[12.5px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                            <Plus size={14} />
+                            Thêm
+                        </button>
                     </div>
-
-                    <button
-                        type="submit"
-                        className="w-full inline-flex items-center justify-center gap-1.75 px-3.5 py-2.25 rounded-[9px] border border-volt bg-volt text-page text-[13px] font-semibold cursor-pointer transition-all duration-150 hover:not-disabled:bg-[#dcff33] hover:not-disabled:border-[#dcff33] disabled:opacity-45 disabled:cursor-not-allowed"
-                        disabled={!hasAtLeastOnePartial || partialMatches.length === 0}>
-                        <Plus size={16} />
-                        Thêm gợi ý vật phẩm vào hòm
-                    </button>
                 </form>
             )}
 
-            <div className="mt-4">
-                <div className="block text-xs font-semibold text-ink-secondary mb-2">
-                    Vật phẩm đã thêm ({knownItems.length})
-                </div>
-                {knownItems.length === 0 ? (
-                    <div className="text-center py-5 px-3.5 border border-dashed border-line rounded-[10px] text-ink-muted text-[12.5px]">
-                        Chưa thêm vật phẩm nào. Dùng chế độ 1 nếu biết chính xác món đồ, hoặc chế độ
-                        2 nếu mới biết 1–3 đặc điểm.
+            {knownItems.length > 0 && (
+                <div className="mt-3.5 pt-3 border-t border-line space-y-2">
+                    <div className="flex items-center justify-between">
+                        <span className="text-[11.5px] font-semibold text-ink-muted uppercase tracking-wider">
+                            Danh sách đã thêm ({knownItems.length})
+                        </span>
+                        <button
+                            type="button"
+                            onClick={onClearKnownItems}
+                            className="text-[11.5px] text-ink-muted hover:text-danger cursor-pointer transition-colors">
+                            Xóa tất cả
+                        </button>
                     </div>
-                ) : (
-                    <div className="flex flex-col gap-2">
-                        {knownItems.map((item) => {
-                            const isExact = item.mode === "exact";
+
+                    <ul className="space-y-1.5 m-0 p-0 list-none">
+                        {knownItems.map((entry) => {
+                            const visual = resolveDisplayVisual(entry);
+                            const area = getAreaFromSilhouette(entry.silhouette);
+                            const metaParts = [
+                                entry.category || "Bất kỳ phân loại",
+                                entry.silhouette ? entry.silhouette.replace("x", "×") : null,
+                                area ? `${area} ô` : null,
+                            ].filter(Boolean);
+
                             return (
-                                <div
-                                    key={item.id}
-                                    className="flex items-center justify-between gap-2.5 px-3 py-2.5 bg-card border border-line rounded-[10px] transition-[border-color] duration-150 hover:border-line-strong">
-                                    <div className="flex flex-col gap-0.5 min-w-0">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                            <span
-                                                className={`text-[11px] font-semibold uppercase tracking-[0.04em] ${
-                                                    isExact ? "text-volt" : "text-cyan"
-                                                }`}>
-                                                {isExact ? "Chắc chắn 100%" : "Theo gợi ý"}
-                                            </span>
-                                            {item.quality && (
-                                                <QualityBadge quality={item.quality} />
-                                            )}
-                                            {item.silhouette && (
-                                                <span className="font-mono tabular-nums text-xs text-cyan">
-                                                    {item.silhouette}
+                                <li
+                                    key={entry.id}
+                                    className="flex items-center justify-between gap-2.5 bg-page/70 border border-line rounded-[10px] p-2">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <ItemIcon
+                                            icon={visual.icon}
+                                            quality={entry.quality}
+                                            size="sm"
+                                            fallbackLabel={visual.fallbackLabel}
+                                        />
+
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-1.5">
+                                                <span className="font-mono tabular-nums text-[13px] font-bold text-ink-primary truncate">
+                                                    {entry.mode === "exact" && entry.value !== null
+                                                        ? `${formatCoin(entry.value)} Xu`
+                                                        : entry.quality
+                                                          ? `Vật phẩm cấp ${entry.quality}`
+                                                          : "Vật phẩm chưa rõ giá"}
                                                 </span>
-                                            )}
-                                            {isExact &&
-                                                (item.icon ? (
-                                                    <img
-                                                        src={item.icon}
-                                                        alt=""
-                                                        className="w-5 h-5 object-contain"
-                                                    />
-                                                ) : (
-                                                    <span className="font-mono tabular-nums text-xs font-bold text-volt">
-                                                        {formatCoin(item.value)} Xu
-                                                    </span>
-                                                ))}
-                                            <span className="font-mono tabular-nums text-xs font-bold">
-                                                ×{item.count}
-                                            </span>
+                                                <span className="shrink-0 font-mono tabular-nums text-[11px] font-bold px-1.5 py-px rounded bg-white/8 text-volt">
+                                                    ×{entry.count}
+                                                </span>
+                                            </div>
+
+                                            <div className="text-[11.5px] text-ink-secondary truncate mt-0.5">
+                                                {metaParts.join(" • ")}
+                                            </div>
                                         </div>
-                                        <span className="text-[13px] font-medium text-ink-primary wrap-break-word">
-                                            {item.category || "Phân loại bất kỳ"}
-                                        </span>
                                     </div>
+
                                     <button
                                         type="button"
-                                        className="inline-flex items-center justify-center rounded-[9px] border border-transparent bg-transparent text-ink-muted px-1.75 py-1.25 cursor-pointer transition-all duration-150 hover:bg-danger-bg hover:text-danger"
-                                        onClick={() => onRemoveKnownItem(item.id)}
+                                        onClick={() => onRemoveKnownItem(entry.id)}
                                         aria-label="Xóa vật phẩm"
-                                        title="Xóa vật phẩm">
-                                        <Trash2 size={15} />
+                                        className="p-1.5 rounded-lg text-ink-muted hover:text-danger hover:bg-danger-bg cursor-pointer transition-colors shrink-0">
+                                        <Trash2 size={14} />
                                     </button>
-                                </div>
+                                </li>
                             );
                         })}
-                    </div>
-                )}
-            </div>
+                    </ul>
+                </div>
+            )}
         </div>
     );
 }
