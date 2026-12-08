@@ -5,7 +5,6 @@ import {
     QUALITY_RANK,
 } from "../data/items.js";
 
-const VALUE_SCALE = 1000;
 const AVG_ROUND_TOL = 0.005001; // Rounded to 2 decimal places: |true_avg - M| <= 0.005
 const MAX_PRICE_OPTIONS = 40;
 
@@ -53,12 +52,23 @@ function aggregateKnownItems(knownItems = []) {
 }
 
 /**
- * Merge variables that are indistinguishable under the active clues & knownItems
+ * Merge variables that are indistinguishable under the active clues, knownItems, and qMax
  * to eliminate branch-and-bound symmetry in HiGHS.
  */
-function compressActiveVars(activeVars, clues, knownGroups) {
-    const usesCategory =
-        clues.some((c) => c.category !== undefined) || knownGroups.some((k) => k.category !== null);
+function compressActiveVars(activeVars, clues, knownGroups, qMax) {
+    const referencedCategories = new Set();
+    const referencedQualities = new Set();
+
+    if (qMax !== null) referencedQualities.add(qMax);
+
+    for (const c of clues) {
+        if (c.category !== undefined) referencedCategories.add(c.category);
+        if (c.quality !== undefined) referencedQualities.add(c.quality);
+    }
+    for (const k of knownGroups) {
+        if (k.category !== null) referencedCategories.add(k.category);
+        if (k.quality !== null) referencedQualities.add(k.quality);
+    }
     const usesSilhouette = knownGroups.some((k) => k.silhouette !== null);
 
     const map = new Map();
@@ -66,7 +76,10 @@ function compressActiveVars(activeVars, clues, knownGroups) {
 
     for (let i = 0; i < activeVars.length; i++) {
         const v = activeVars[i];
-        const key = `${v.quality}|${usesCategory ? v.category : "*"}|${usesSilhouette ? v.silhouette : "*"}|${v.area}|${v.value}`;
+        const qualKey = referencedQualities.has(v.quality) ? v.quality : "*";
+        const catKey = referencedCategories.has(v.category) ? v.category : "*";
+        const silKey = usesSilhouette ? v.silhouette : "*";
+        const key = `${qualKey}|${catKey}|${silKey}|${v.area}|${v.value}`;
         if (!map.has(key)) {
             map.set(key, v);
             repIndices.push(i);
@@ -80,7 +93,7 @@ function compressActiveVars(activeVars, clues, knownGroups) {
     };
 }
 
-function isPreCheckFeasible(clues, knownGroups, qMax, options) {
+function isPreCheckFeasible(activeVars, clues, knownGroups, qMax, options) {
     if (qMax !== null) {
         const qMaxRank = QUALITY_RANK[qMax];
         for (const k of knownGroups) {
@@ -107,13 +120,102 @@ function isPreCheckFeasible(clues, knownGroups, qMax, options) {
             ) {
                 return false;
             }
-            if (clue.type === "total_area_highest_quality" && clue.areaValue <= 0) {
-                return false;
+            if (clue.type === "total_area_highest_quality") {
+                if (clue.areaValue <= 0) return false;
+                if (!activeVars.some((v) => v.quality === qMax)) return false;
+            }
+            if (clue.type === "single_item_area_highest_quality") {
+                if (!activeVars.some((v) => v.quality === qMax && v.area === clue.area)) {
+                    return false;
+                }
             }
         }
     }
     if (options.minArea > options.maxArea) return false;
     return true;
+}
+
+function computeTightUpperBounds(activeVars, clues, qMax, effectiveMaxArea, extra) {
+    const n = activeVars.length;
+    const ubs = new Float64Array(n);
+
+    for (let i = 0; i < n; i++) {
+        const v = activeVars[i];
+        let ub = Math.floor(effectiveMaxArea / v.area);
+        if (v.area === 9) ub = Math.min(ub, 12);
+        if (extra.maxTotalValue !== undefined && v.value > 0) {
+            ub = Math.min(ub, Math.floor(extra.maxTotalValue / v.value));
+        }
+
+        for (const clue of clues) {
+            switch (clue.type) {
+                case "total_count_crate":
+                    ub = Math.min(ub, clue.count);
+                    break;
+                case "count_by_quality":
+                    if (v.quality === clue.quality) ub = Math.min(ub, clue.count);
+                    break;
+                case "count_by_category":
+                    if (v.category === clue.category) ub = Math.min(ub, clue.count);
+                    break;
+                case "count_by_area":
+                    if (v.area === clue.area) ub = Math.min(ub, clue.count);
+                    break;
+                case "total_value_by_quality":
+                    if (v.quality === clue.quality && v.value > 0) {
+                        ub = Math.min(ub, Math.floor(clue.value / v.value));
+                    }
+                    break;
+                case "total_value_by_category":
+                    if (v.category === clue.category && v.value > 0) {
+                        ub = Math.min(ub, Math.floor(clue.value / v.value));
+                    }
+                    break;
+                case "total_value_by_area":
+                    if (v.area === clue.area && v.value > 0) {
+                        ub = Math.min(ub, Math.floor(clue.value / v.value));
+                    }
+                    break;
+                case "total_area_by_quality":
+                    if (v.quality === clue.quality) {
+                        ub = Math.min(ub, Math.floor(clue.areaValue / v.area));
+                    }
+                    break;
+                case "total_area_by_category":
+                    if (v.category === clue.category) {
+                        ub = Math.min(ub, Math.floor(clue.areaValue / v.area));
+                    }
+                    break;
+                case "total_area_highest_quality":
+                    if (qMax !== null && v.quality === qMax) {
+                        ub = Math.min(ub, Math.floor(clue.areaValue / v.area));
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        ubs[i] = Math.max(0, ub);
+    }
+
+    return ubs;
+}
+
+/**
+ * Find all integer group item counts N in [1..maxN] such that some integer multiple
+ * of groupGcd lies within [(avgValue - tol) * N, (avgValue + tol) * N].
+ */
+function findValidAverageCounts(maxN, groupGcd, avgValue) {
+    const validNs = [];
+    for (let n = 1; n <= maxN; n++) {
+        const kMin = Math.ceil(((avgValue - AVG_ROUND_TOL) * n) / groupGcd - 1e-9);
+        const kMax = Math.floor(((avgValue + AVG_ROUND_TOL) * n) / groupGcd + 1e-9);
+        if (kMin <= kMax && kMax >= 0) {
+            validNs.push(n);
+        }
+    }
+    return validNs;
 }
 
 function populateBaseModel(
@@ -128,34 +230,31 @@ function populateBaseModel(
 ) {
     const { minArea, maxArea } = options;
     const n = activeVars.length;
-    if (n === 0) return { structurallyInfeasible: true, ubs: [] };
+    if (n === 0) return { structurallyInfeasible: true, ubs: [], valueGcd: 1 };
 
     let valueGcd = 0;
     for (let i = 0; i < n; i++) {
         valueGcd = gcd(valueGcd, activeVars[i].value);
     }
-    const absGapCoin = valueGcd > 1 ? valueGcd - 0.5 : 0.5;
+    valueGcd = Math.max(1, valueGcd);
 
     model.options.set({
         output_flag: false,
         presolve: "on",
-        mip_rel_gap: 0,
-        mip_abs_gap: absGapCoin / VALUE_SCALE,
-        time_limit: extra.timeLimit ?? 8,
+        mip_rel_gap: 1e-6,
+        mip_abs_gap: 0.5,
+        time_limit: extra.timeLimit ?? 2.5,
     });
 
+    const effectiveMaxArea = extra.fixedArea ?? maxArea;
     const lbs = new Float64Array(n);
-    const ubs = new Float64Array(n);
+    const ubs = computeTightUpperBounds(activeVars, clues, qMax, effectiveMaxArea, extra);
     const costs = new Float64Array(n);
     const integrality = new Int32Array(n).fill(highs.constants.variableType.integer);
 
-    const effectiveMaxArea = extra.fixedArea ?? maxArea;
     for (let i = 0; i < n; i++) {
-        const v = activeVars[i];
         lbs[i] = 0;
-        const areaCap = Math.floor(effectiveMaxArea / v.area);
-        ubs[i] = v.area === 9 ? Math.min(12, areaCap) : areaCap;
-        costs[i] = extra.zeroCost ? 0 : v.value / VALUE_SCALE;
+        costs[i] = extra.unitCost ? 1 : activeVars[i].value / valueGcd;
     }
 
     model.addVars(lbs, ubs);
@@ -165,12 +264,15 @@ function populateBaseModel(
         model.changeObjectiveSense(extra.sense);
     }
 
+    let totalCols = n;
     let structurallyInfeasible = false;
+
     const addRowChecked = (lb, ub, coeffFn) => {
         if (structurallyInfeasible) return;
         const indices = [];
         const values = [];
         for (let i = 0; i < n; i++) {
+            if (ubs[i] === 0) continue;
             const c = coeffFn(activeVars[i]);
             if (c !== 0) {
                 indices.push(i);
@@ -189,6 +291,16 @@ function populateBaseModel(
         });
     };
 
+    const addExactValueConstraint = (targetCoins, predFn) => {
+        if (structurallyInfeasible) return;
+        if (targetCoins % valueGcd !== 0) {
+            structurallyInfeasible = true;
+            return;
+        }
+        const targetUnits = targetCoins / valueGcd;
+        addRowChecked(targetUnits, targetUnits, (v) => (predFn(v) ? v.value / valueGcd : 0));
+    };
+
     if (extra.fixedArea !== undefined) {
         addRowChecked(extra.fixedArea, extra.fixedArea, (v) => v.area);
     } else {
@@ -201,14 +313,112 @@ function populateBaseModel(
         addRowChecked(1, highs.infinity, (v) => (v.quality === qMax ? 1 : 0));
     }
 
+    /**
+     * Number-theoretic GCD pruning + auxiliary integer variables for group averages.
+     */
     const addAverageConstraints = (predFn, avgValue) => {
-        addRowChecked(1, highs.infinity, (v) => (predFn(v) ? 1 : 0));
-        addRowChecked(-highs.infinity, 0, (v) =>
-            predFn(v) ? (v.value - (avgValue + AVG_ROUND_TOL)) / VALUE_SCALE : 0,
+        if (structurallyInfeasible) return;
+
+        const countIndices = [];
+        const countValues = [];
+        const valIndices = [];
+        const valValues = [];
+        let maxGroupItems = 0;
+        let maxGroupValUnits = 0;
+        let groupGcd = 0;
+
+        for (let i = 0; i < n; i++) {
+            if (ubs[i] === 0) continue;
+            const v = activeVars[i];
+            if (predFn(v)) {
+                countIndices.push(i);
+                countValues.push(1);
+                valIndices.push(i);
+                valValues.push(v.value / valueGcd);
+                maxGroupItems += ubs[i];
+                maxGroupValUnits += ubs[i] * (v.value / valueGcd);
+                groupGcd = gcd(groupGcd, v.value);
+            }
+        }
+
+        if (countIndices.length === 0 || maxGroupItems < 1) {
+            structurallyInfeasible = true;
+            return;
+        }
+
+        const cappedItems = Math.min(effectiveMaxArea, maxGroupItems);
+        const validNs = findValidAverageCounts(cappedItems, Math.max(1, groupGcd), avgValue);
+
+        if (validNs.length === 0) {
+            structurallyInfeasible = true;
+            return;
+        }
+
+        const countLb = validNs[0];
+        const countUb = validNs[validNs.length - 1];
+        const countCol = totalCols;
+        const valCol = totalCols + 1;
+        totalCols += 2;
+
+        model.addVars(
+            new Float64Array([countLb, 0]),
+            new Float64Array([countUb, maxGroupValUnits]),
         );
-        addRowChecked(0, highs.infinity, (v) =>
-            predFn(v) ? (v.value - (avgValue - AVG_ROUND_TOL)) / VALUE_SCALE : 0,
+        model.changeColsIntegrality(
+            { kind: "range", from: countCol, to: valCol },
+            new Int32Array([
+                highs.constants.variableType.integer,
+                highs.constants.variableType.integer,
+            ]),
         );
+
+        // If validNs is an arithmetic progression with step > 1 (e.g. 8, 16, 24...), enforce countCol = start + step * t
+        if (validNs.length >= 2) {
+            const step = validNs[1] - validNs[0];
+            const isArithmeticProg =
+                step > 1 && validNs.every((val, idx) => val === validNs[0] + idx * step);
+            if (isArithmeticProg) {
+                const stepCol = totalCols;
+                totalCols += 1;
+                model.addVars(new Float64Array([0]), new Float64Array([validNs.length - 1]));
+                model.changeColsIntegrality(
+                    { kind: "range", from: stepCol, to: stepCol },
+                    new Int32Array([highs.constants.variableType.integer]),
+                );
+                model.addRow(validNs[0], validNs[0], {
+                    indices: new Int32Array([countCol, stepCol]),
+                    values: new Float64Array([1, -step]),
+                });
+            }
+        }
+
+        // sum(x_i) - countCol = 0
+        countIndices.push(countCol);
+        countValues.push(-1);
+        model.addRow(0, 0, {
+            indices: new Int32Array(countIndices),
+            values: new Float64Array(countValues),
+        });
+
+        // sum((v_i / valueGcd) * x_i) - valCol = 0
+        valIndices.push(valCol);
+        valValues.push(-1);
+        model.addRow(0, 0, {
+            indices: new Int32Array(valIndices),
+            values: new Float64Array(valValues),
+        });
+
+        // valueGcd * valCol - (avgValue + tol) * countCol <= 0
+        model.addRow(-highs.infinity, 0, {
+            indices: new Int32Array([valCol, countCol]),
+            values: new Float64Array([valueGcd, -(avgValue + AVG_ROUND_TOL)]),
+        });
+
+        // valueGcd * valCol - (avgValue - tol) * countCol >= 0
+        model.addRow(0, highs.infinity, {
+            indices: new Int32Array([valCol, countCol]),
+            values: new Float64Array([valueGcd, -(avgValue - AVG_ROUND_TOL)]),
+        });
     };
 
     for (const clue of clues) {
@@ -231,19 +441,13 @@ function populateBaseModel(
                 addRowChecked(clue.count, clue.count, (v) => (v.area === clue.area ? 1 : 0));
                 break;
             case "total_value_by_quality":
-                addRowChecked(clue.value / VALUE_SCALE, clue.value / VALUE_SCALE, (v) =>
-                    v.quality === clue.quality ? v.value / VALUE_SCALE : 0,
-                );
+                addExactValueConstraint(clue.value, (v) => v.quality === clue.quality);
                 break;
             case "total_value_by_category":
-                addRowChecked(clue.value / VALUE_SCALE, clue.value / VALUE_SCALE, (v) =>
-                    v.category === clue.category ? v.value / VALUE_SCALE : 0,
-                );
+                addExactValueConstraint(clue.value, (v) => v.category === clue.category);
                 break;
             case "total_value_by_area":
-                addRowChecked(clue.value / VALUE_SCALE, clue.value / VALUE_SCALE, (v) =>
-                    v.area === clue.area ? v.value / VALUE_SCALE : 0,
-                );
+                addExactValueConstraint(clue.value, (v) => v.area === clue.area);
                 break;
             case "total_area_by_quality":
                 addRowChecked(clue.areaValue, clue.areaValue, (v) =>
@@ -271,12 +475,12 @@ function populateBaseModel(
                     addRowChecked(
                         -highs.infinity,
                         0,
-                        (v) => (v.value - (clue.avgValue + AVG_ROUND_TOL) * v.area) / VALUE_SCALE,
+                        (v) => v.value - (clue.avgValue + AVG_ROUND_TOL) * v.area,
                     );
                     addRowChecked(
                         0,
                         highs.infinity,
-                        (v) => (v.value - (clue.avgValue - AVG_ROUND_TOL) * v.area) / VALUE_SCALE,
+                        (v) => v.value - (clue.avgValue - AVG_ROUND_TOL) * v.area,
                     );
                 }
                 break;
@@ -305,10 +509,18 @@ function populateBaseModel(
 
     if (extra.minTotalValue !== undefined || extra.maxTotalValue !== undefined) {
         const lb =
-            extra.minTotalValue !== undefined ? extra.minTotalValue / VALUE_SCALE : -highs.infinity;
+            extra.minTotalValue !== undefined
+                ? Math.ceil(extra.minTotalValue / valueGcd)
+                : -highs.infinity;
         const ub =
-            extra.maxTotalValue !== undefined ? extra.maxTotalValue / VALUE_SCALE : highs.infinity;
-        addRowChecked(lb, ub, (v) => v.value / VALUE_SCALE);
+            extra.maxTotalValue !== undefined
+                ? Math.floor(extra.maxTotalValue / valueGcd)
+                : highs.infinity;
+        if (lb > ub) {
+            structurallyInfeasible = true;
+        } else {
+            addRowChecked(lb, ub, (v) => v.value / valueGcd);
+        }
     }
 
     return { structurallyInfeasible, ubs, valueGcd };
@@ -324,14 +536,19 @@ function solveSingleDirection(
     options,
     extra = {},
 ) {
-    if (!isPreCheckFeasible(clues, knownGroups, qMax, options)) {
+    if (!isPreCheckFeasible(activeVars, clues, knownGroups, qMax, options)) {
         return { status: "infeasible" };
     }
 
-    const { compVars, repIndices, fullLength } = compressActiveVars(activeVars, clues, knownGroups);
+    const { compVars, repIndices, fullLength } = compressActiveVars(
+        activeVars,
+        clues,
+        knownGroups,
+        qMax,
+    );
     const model = highs.createModel();
     try {
-        const { structurallyInfeasible } = populateBaseModel(
+        const { structurallyInfeasible, valueGcd } = populateBaseModel(
             model,
             highs,
             compVars,
@@ -366,13 +583,15 @@ function solveSingleDirection(
         if (modelStatus !== ms.optimal && !primalValid) {
             if (modelStatus === ms.timeLimit) {
                 let dualBound = null;
-                try {
-                    const rawDual = model.info.get("mip_dual_bound");
-                    if (Number.isFinite(rawDual) && Math.abs(rawDual) < highs.infinity * 0.5) {
-                        dualBound = Math.round(rawDual * VALUE_SCALE);
+                if (!extra.unitCost) {
+                    try {
+                        const rawDual = model.info.get("mip_dual_bound");
+                        if (Number.isFinite(rawDual) && Math.abs(rawDual) < highs.infinity * 0.5) {
+                            dualBound = Math.round(rawDual * valueGcd);
+                        }
+                    } catch {
+                        dualBound = null;
                     }
-                } catch {
-                    dualBound = null;
                 }
                 return { status: "timelimit_no_primal", modelStatus, dualBound };
             }
@@ -398,9 +617,9 @@ function solveSingleDirection(
 
         const isExact = modelStatus === ms.optimal;
         let dualBound = totalValue;
-        if (!isExact) {
+        if (!isExact && !extra.unitCost) {
             try {
-                dualBound = Math.round(model.info.get("mip_dual_bound") * VALUE_SCALE);
+                dualBound = Math.round(model.info.get("mip_dual_bound") * valueGcd);
             } catch {
                 dualBound = totalValue;
             }
@@ -421,10 +640,58 @@ function solveSingleDirection(
 }
 
 /**
- * Exact integer decomposition for avg_value_per_cell_crate:
- * Enumerate every integer area A in [minArea..maxArea], filter exact multiples
- * of valueGcd matching the rounded average, and solve exact integer feasibility.
+ * Derive quick JS lower bounds on total crate area and total crate value
+ * to prune impossible (area, targetVal) pairs before invoking HiGHS WASM.
  */
+function deriveQuickLowerBounds(solverItems, clues, knownGroups) {
+    const catVal = new Map();
+    const qualVal = new Map();
+    const areaVal = new Map();
+    const catArea = new Map();
+    const qualArea = new Map();
+
+    for (const c of clues) {
+        if (c.type === "total_value_by_category") {
+            catVal.set(c.category, Math.max(catVal.get(c.category) || 0, c.value));
+        } else if (c.type === "total_value_by_quality") {
+            qualVal.set(c.quality, Math.max(qualVal.get(c.quality) || 0, c.value));
+        } else if (c.type === "total_value_by_area") {
+            areaVal.set(c.area, Math.max(areaVal.get(c.area) || 0, c.value));
+        } else if (c.type === "total_area_by_category") {
+            catArea.set(c.category, Math.max(catArea.get(c.category) || 0, c.areaValue));
+        } else if (c.type === "total_area_by_quality") {
+            qualArea.set(c.quality, Math.max(qualArea.get(c.quality) || 0, c.areaValue));
+        }
+    }
+
+    let knownMinVal = 0;
+    let knownMinArea = 0;
+    for (const k of knownGroups) {
+        const matches = solverItems.filter((v) => {
+            if (k.quality && v.quality !== k.quality) return false;
+            if (k.category && v.category !== k.category) return false;
+            if (k.silhouette && v.silhouette !== k.silhouette) return false;
+            if (k.mode === "exact" && v.value !== k.value) return false;
+            return true;
+        });
+        if (matches.length > 0) {
+            knownMinVal += k.count * Math.min(...matches.map((m) => m.value));
+            knownMinArea += k.count * Math.min(...matches.map((m) => m.area));
+        }
+    }
+
+    const sumValues = (m) => Array.from(m.values()).reduce((a, b) => a + b, 0);
+    const minRequiredValue = Math.max(
+        knownMinVal,
+        sumValues(catVal),
+        sumValues(qualVal),
+        sumValues(areaVal),
+    );
+    const minRequiredArea = Math.max(knownMinArea, sumValues(catArea), sumValues(qualArea));
+
+    return { minRequiredArea, minRequiredValue };
+}
+
 function solveWithAvgCellClues(
     highs,
     solverItems,
@@ -438,10 +705,18 @@ function solveWithAvgCellClues(
     for (const v of solverItems) {
         valueGcd = gcd(valueGcd, v.value);
     }
+    valueGcd = Math.max(1, valueGcd);
+
+    const { minRequiredArea, minRequiredValue } = deriveQuickLowerBounds(
+        solverItems,
+        clues,
+        knownGroups,
+    );
+    const startArea = Math.max(options.minArea, minRequiredArea);
 
     const candidatePairs = [];
-    for (let A = options.minArea; A <= options.maxArea; A++) {
-        let vLow = -Infinity;
+    for (let A = startArea; A <= options.maxArea; A++) {
+        let vLow = minRequiredValue;
         let vHigh = Infinity;
         for (const c of avgCellClues) {
             vLow = Math.max(vLow, (c.avgValue - AVG_ROUND_TOL) * A - 1e-6);
@@ -467,7 +742,6 @@ function solveWithAvgCellClues(
     candidatePairs.sort((a, b) => a.targetVal - b.targetVal || a.area - b.area);
 
     const byValue = new Map();
-    const branchMap = new Map();
     const scenarioMap = new Map();
     for (const qMax of candidates) {
         if (qMax !== null) {
@@ -487,7 +761,7 @@ function solveWithAvgCellClues(
     const t0 = performance.now();
 
     for (const { area: A, targetVal } of candidatePairs) {
-        if (performance.now() - t0 > 6500) {
+        if (performance.now() - t0 > 9500) {
             allChecked = false;
             anyTimedOut = true;
             break;
@@ -508,16 +782,16 @@ function solveWithAvgCellClues(
                 highs.constants.objectiveSense.minimize,
                 options,
                 {
-                    zeroCost: true,
+                    unitCost: true,
                     fixedArea: A,
                     minTotalValue: targetVal,
                     maxTotalValue: targetVal,
                     skipAvgCellClues: true,
-                    timeLimit: 2.5,
+                    timeLimit: 3.0,
                 },
             );
 
-            if (res.status === "optimal") {
+            if (res.status === "optimal" || res.status === "timelimit") {
                 if (!byValue.has(targetVal)) {
                     byValue.set(targetVal, {
                         value: targetVal,
@@ -529,11 +803,6 @@ function solveWithAvgCellClues(
                 const entry = byValue.get(targetVal);
                 if (!entry.areas.includes(A)) entry.areas.push(A);
                 entry.maxSol = res;
-
-                if (!branchMap.has(qMax)) {
-                    branchMap.set(qMax, { qMax, seeds: [] });
-                }
-                branchMap.get(qMax).seeds.push(res);
 
                 if (qMax !== null) {
                     const sc = scenarioMap.get(qMax);
@@ -620,6 +889,14 @@ function enumeratePriceOptions(
     for (const v of solverItems) {
         valueGcd = gcd(valueGcd, v.value);
     }
+    valueGcd = Math.max(1, valueGcd);
+
+    if ((maxValue - minValue) / valueGcd > MAX_PRICE_OPTIONS * 50) {
+        return {
+            priceOptions: [{ value: minValue }, { value: maxValue }],
+            priceOptionsComplete: false,
+        };
+    }
 
     const t0 = performance.now();
     const discovered = [minValue];
@@ -627,7 +904,7 @@ function enumeratePriceOptions(
     let complete = false;
 
     while (discovered.length < MAX_PRICE_OPTIONS && cursor <= maxValue) {
-        if (performance.now() - t0 > 1200) break;
+        if (performance.now() - t0 > 900) break;
 
         let bestNext = Infinity;
         let anyTimedOut = false;
@@ -647,7 +924,7 @@ function enumeratePriceOptions(
                 options,
                 {
                     minTotalValue: cursor,
-                    timeLimit: 0.5,
+                    timeLimit: 0.4,
                 },
             );
             if (res.status === "optimal") {
@@ -703,7 +980,6 @@ function solveKnownItemsOnly(solverItems, knownItems, options) {
     let minArea = 0;
     let maxArea = 0;
     let totalItems = 0;
-    let solverCombos = 1n;
 
     let valueSet = new Set([0]);
     let dpCapped = false;
@@ -739,15 +1015,6 @@ function solveKnownItemsOnly(solverItems, knownItems, options) {
         totalItems += k.count;
 
         const uniqueMatchVals = [...new Set(vals)];
-        const distinctParamCount = matches.length;
-        let binom = 1n;
-        const kk = BigInt(Math.min(k.count, distinctParamCount - 1));
-        const nn = BigInt(k.count + distinctParamCount - 1);
-        for (let i = 1n; i <= kk; i++) {
-            binom = (binom * (nn - i + 1n)) / i;
-        }
-        solverCombos *= binom;
-        if (solverCombos > 1_000_000_000n) solverCombos = 1_000_000_000n;
 
         if (!dpCapped) {
             if (uniqueMatchVals.length === 1) {
@@ -807,7 +1074,7 @@ export function solveCrateValue(highs, solverItems, clues, rawOptions = {}, know
     const options = {
         minArea: rawOptions.minArea ?? DEFAULT_MIN_OCCUPIED_CELLS,
         maxArea: rawOptions.maxArea ?? DEFAULT_MAX_OCCUPIED_CELLS,
-        timeLimit: rawOptions.timeLimit ?? 4,
+        timeLimit: rawOptions.timeLimit ?? 2.0,
     };
 
     if (options.minArea > options.maxArea || options.minArea < 1 || options.maxArea > 120) {
@@ -843,7 +1110,6 @@ export function solveCrateValue(highs, solverItems, clues, rawOptions = {}, know
     const candidates =
         uniqueHqs.length === 1 ? [uniqueHqs[0]] : needsQMaxBranching ? QUALITIES : [null];
 
-    // Fast exact integer-area decomposition whenever avg_value_per_cell_crate is present
     if (avgCellClues.length > 0) {
         return solveWithAvgCellClues(
             highs,
@@ -858,7 +1124,6 @@ export function solveCrateValue(highs, solverItems, clues, rawOptions = {}, know
 
     const scenarios = [];
     const feasibleQMaxList = [];
-    const feasibleBranches = [];
     let globalMin = Infinity;
     let globalMax = -Infinity;
     let bestMinSolution = null;
@@ -937,13 +1202,6 @@ export function solveCrateValue(highs, solverItems, clues, rawOptions = {}, know
         if (!resolvedMin.isExact || !resolvedMax.isExact) allExact = false;
 
         feasibleQMaxList.push(qMax);
-        feasibleBranches.push({
-            qMax,
-            seeds: [
-                minRes.status !== "timelimit_no_primal" ? minRes : null,
-                maxRes.status !== "timelimit_no_primal" ? maxRes : null,
-            ],
-        });
         scenarios.push({
             qMax,
             feasible: true,
