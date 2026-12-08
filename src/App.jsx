@@ -369,8 +369,8 @@ export default function App() {
                                                 Số ô (Min / Max)
                                             </div>
                                             <div className="font-mono tabular-nums text-sm font-bold text-ink-primary">
-                                                {res.minSolution.totalArea} /{" "}
-                                                {res.maxSolution.totalArea} ô
+                                                {res.minArea ?? res.minSolution.totalArea} /{" "}
+                                                {res.maxArea ?? res.maxSolution.totalArea} ô
                                             </div>
                                         </div>
                                         <div className="bg-page/55 border border-line rounded-[10px] px-3 py-2.5">
@@ -378,8 +378,9 @@ export default function App() {
                                                 Số món (Min / Max)
                                             </div>
                                             <div className="font-mono tabular-nums text-sm font-bold text-ink-primary">
-                                                {res.minSolution.totalItems} /{" "}
-                                                {res.maxSolution.totalItems} món
+                                                {res.minItems ?? res.minSolution.totalItems} /{" "}
+                                                {res.maxItems ?? res.maxSolution.totalItems}
+                                                {res.isItemRangeExact === false ? "+" : ""} món
                                             </div>
                                         </div>
                                     </div>

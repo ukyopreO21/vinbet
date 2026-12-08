@@ -202,10 +202,6 @@ function computeTightUpperBounds(activeVars, clues, qMax, effectiveMaxArea, extr
     return ubs;
 }
 
-/**
- * Find all integer group item counts N in [1..maxN] such that some integer multiple
- * of groupGcd lies within [(avgValue - tol) * N, (avgValue + tol) * N].
- */
 function findValidAverageCounts(maxN, groupGcd, avgValue) {
     const validNs = [];
     for (let n = 1; n <= maxN; n++) {
@@ -238,10 +234,12 @@ function populateBaseModel(
     }
     valueGcd = Math.max(1, valueGcd);
 
+    const isCoinObjective = !extra.unitCost && !extra.areaCost;
+
     model.options.set({
         output_flag: false,
         presolve: "on",
-        mip_rel_gap: 1e-6,
+        mip_rel_gap: isCoinObjective ? 1e-6 : 0,
         mip_abs_gap: 0.5,
         time_limit: extra.timeLimit ?? 2.5,
     });
@@ -254,7 +252,11 @@ function populateBaseModel(
 
     for (let i = 0; i < n; i++) {
         lbs[i] = 0;
-        costs[i] = extra.unitCost ? 1 : activeVars[i].value / valueGcd;
+        costs[i] = extra.unitCost
+            ? 1
+            : extra.areaCost
+              ? activeVars[i].area
+              : activeVars[i].value / valueGcd;
     }
 
     model.addVars(lbs, ubs);
@@ -313,9 +315,6 @@ function populateBaseModel(
         addRowChecked(1, highs.infinity, (v) => (v.quality === qMax ? 1 : 0));
     }
 
-    /**
-     * Number-theoretic GCD pruning + auxiliary integer variables for group averages.
-     */
     const addAverageConstraints = (predFn, avgValue) => {
         if (structurallyInfeasible) return;
 
@@ -372,7 +371,6 @@ function populateBaseModel(
             ]),
         );
 
-        // If validNs is an arithmetic progression with step > 1 (e.g. 8, 16, 24...), enforce countCol = start + step * t
         if (validNs.length >= 2) {
             const step = validNs[1] - validNs[0];
             const isArithmeticProg =
@@ -392,7 +390,6 @@ function populateBaseModel(
             }
         }
 
-        // sum(x_i) - countCol = 0
         countIndices.push(countCol);
         countValues.push(-1);
         model.addRow(0, 0, {
@@ -400,7 +397,6 @@ function populateBaseModel(
             values: new Float64Array(countValues),
         });
 
-        // sum((v_i / valueGcd) * x_i) - valCol = 0
         valIndices.push(valCol);
         valValues.push(-1);
         model.addRow(0, 0, {
@@ -408,13 +404,11 @@ function populateBaseModel(
             values: new Float64Array(valValues),
         });
 
-        // valueGcd * valCol - (avgValue + tol) * countCol <= 0
         model.addRow(-highs.infinity, 0, {
             indices: new Int32Array([valCol, countCol]),
             values: new Float64Array([valueGcd, -(avgValue + AVG_ROUND_TOL)]),
         });
 
-        // valueGcd * valCol - (avgValue - tol) * countCol >= 0
         model.addRow(0, highs.infinity, {
             indices: new Int32Array([valCol, countCol]),
             values: new Float64Array([valueGcd, -(avgValue - AVG_ROUND_TOL)]),
@@ -547,6 +541,8 @@ function solveSingleDirection(
         qMax,
     );
     const model = highs.createModel();
+    const isCoinObjective = !extra.unitCost && !extra.areaCost;
+
     try {
         const { structurallyInfeasible, valueGcd } = populateBaseModel(
             model,
@@ -583,7 +579,7 @@ function solveSingleDirection(
         if (modelStatus !== ms.optimal && !primalValid) {
             if (modelStatus === ms.timeLimit) {
                 let dualBound = null;
-                if (!extra.unitCost) {
+                if (isCoinObjective) {
                     try {
                         const rawDual = model.info.get("mip_dual_bound");
                         if (Number.isFinite(rawDual) && Math.abs(rawDual) < highs.infinity * 0.5) {
@@ -617,7 +613,7 @@ function solveSingleDirection(
 
         const isExact = modelStatus === ms.optimal;
         let dualBound = totalValue;
-        if (!isExact && !extra.unitCost) {
+        if (!isExact && isCoinObjective) {
             try {
                 dualBound = Math.round(model.info.get("mip_dual_bound") * valueGcd);
             } catch {
@@ -639,10 +635,6 @@ function solveSingleDirection(
     }
 }
 
-/**
- * Derive quick JS lower bounds on total crate area and total crate value
- * to prune impossible (area, targetVal) pairs before invoking HiGHS WASM.
- */
 function deriveQuickLowerBounds(solverItems, clues, knownGroups) {
     const catVal = new Map();
     const qualVal = new Map();
@@ -742,6 +734,7 @@ function solveWithAvgCellClues(
     candidatePairs.sort((a, b) => a.targetVal - b.targetVal || a.area - b.area);
 
     const byValue = new Map();
+    const feasibleTriples = [];
     const scenarioMap = new Map();
     for (const qMax of candidates) {
         if (qMax !== null) {
@@ -758,6 +751,11 @@ function solveWithAvgCellClues(
 
     let anyTimedOut = false;
     let allChecked = true;
+    let minItems = Infinity;
+    let maxItems = -Infinity;
+    let minAreaFound = Infinity;
+    let maxAreaFound = -Infinity;
+    let itemRangeExact = true;
     const t0 = performance.now();
 
     for (const { area: A, targetVal } of candidatePairs) {
@@ -773,6 +771,7 @@ function solveWithAvgCellClues(
                     ? solverItems
                     : solverItems.filter((v) => QUALITY_RANK[v.quality] <= QUALITY_RANK[qMax]);
 
+            // Minimize item count for feasible (A, targetVal, qMax)
             const res = solveSingleDirection(
                 highs,
                 activeVars,
@@ -792,6 +791,14 @@ function solveWithAvgCellClues(
             );
 
             if (res.status === "optimal" || res.status === "timelimit") {
+                if (res.status !== "optimal") itemRangeExact = false;
+                feasibleTriples.push({ area: A, targetVal, qMax });
+
+                minItems = Math.min(minItems, res.totalItems);
+                maxItems = Math.max(maxItems, res.totalItems);
+                minAreaFound = Math.min(minAreaFound, A);
+                maxAreaFound = Math.max(maxAreaFound, A);
+
                 if (!byValue.has(targetVal)) {
                     byValue.set(targetVal, {
                         value: targetVal,
@@ -854,12 +861,61 @@ function solveWithAvgCellClues(
     const bestMinSolution = sortedEntries[0].minSol;
     const bestMaxSolution = sortedEntries[sortedEntries.length - 1].maxSol;
 
+    // Also solve maximize item count across feasible triples so the user sees the true [minItems..maxItems] range
+    if (!allChecked) itemRangeExact = false;
+    feasibleTriples.sort((a, b) => {
+        const aBound = a.targetVal === globalMin || a.targetVal === globalMax ? 0 : 1;
+        const bBound = b.targetVal === globalMin || b.targetVal === globalMax ? 0 : 1;
+        return aBound - bBound || a.targetVal - b.targetVal || a.area - b.area;
+    });
+
+    for (const { area: A, targetVal, qMax } of feasibleTriples) {
+        if (performance.now() - t0 > 9500) {
+            itemRangeExact = false;
+            break;
+        }
+        const activeVars =
+            qMax === null
+                ? solverItems
+                : solverItems.filter((v) => QUALITY_RANK[v.quality] <= QUALITY_RANK[qMax]);
+
+        const maxItemRes = solveSingleDirection(
+            highs,
+            activeVars,
+            clues,
+            knownGroups,
+            qMax,
+            highs.constants.objectiveSense.maximize,
+            options,
+            {
+                unitCost: true,
+                fixedArea: A,
+                minTotalValue: targetVal,
+                maxTotalValue: targetVal,
+                skipAvgCellClues: true,
+                timeLimit: 1.5,
+            },
+        );
+
+        if (maxItemRes.status === "optimal" || maxItemRes.status === "timelimit") {
+            maxItems = Math.max(maxItems, maxItemRes.totalItems);
+            if (maxItemRes.status !== "optimal") itemRangeExact = false;
+        } else {
+            itemRangeExact = false;
+        }
+    }
+
     return {
         feasible: true,
         isExact: allChecked,
         minValue: globalMin,
         maxValue: globalMax,
         isPointExact: globalMin === globalMax && allChecked,
+        minArea: minAreaFound,
+        maxArea: maxAreaFound,
+        minItems,
+        maxItems,
+        isItemRangeExact: itemRangeExact,
         minSolution: bestMinSolution,
         maxSolution: bestMaxSolution,
         priceOptions,
@@ -967,6 +1023,11 @@ function solveKnownItemsOnly(solverItems, knownItems, options) {
             minValue: 0,
             maxValue: 0,
             isPointExact: true,
+            minArea: 0,
+            maxArea: 0,
+            minItems: 0,
+            maxItems: 0,
+            isItemRangeExact: true,
             minSolution: { totalValue: 0, totalArea: 0, totalItems: 0 },
             maxSolution: { totalValue: 0, totalArea: 0, totalItems: 0 },
             priceOptions: [],
@@ -1060,6 +1121,11 @@ function solveKnownItemsOnly(solverItems, knownItems, options) {
         minValue,
         maxValue,
         isPointExact: minValue === maxValue,
+        minArea,
+        maxArea,
+        minItems: totalItems,
+        maxItems: totalItems,
+        isItemRangeExact: true,
         minSolution: { totalValue: minValue, totalArea: minArea, totalItems },
         maxSolution: { totalValue: maxValue, totalArea: maxArea, totalItems },
         priceOptions,
@@ -1237,6 +1303,100 @@ export function solveCrateValue(highs, solverItems, clues, rawOptions = {}, know
         };
     }
 
+    // Compute true feasible [minItems..maxItems] and [minArea..maxArea] across valid combinations
+    let minItems = Math.min(bestMinSolution.totalItems, bestMaxSolution.totalItems);
+    let maxItems = Math.max(bestMinSolution.totalItems, bestMaxSolution.totalItems);
+    let minAreaFound = Math.min(bestMinSolution.totalArea, bestMaxSolution.totalArea);
+    let maxAreaFound = Math.max(bestMinSolution.totalArea, bestMaxSolution.totalArea);
+    let itemRangeExact = allExact;
+
+    for (const qMax of feasibleQMaxList) {
+        const activeVars =
+            qMax === null
+                ? solverItems
+                : solverItems.filter((v) => QUALITY_RANK[v.quality] <= QUALITY_RANK[qMax]);
+
+        const minItemRes = solveSingleDirection(
+            highs,
+            activeVars,
+            clues,
+            knownGroups,
+            qMax,
+            highs.constants.objectiveSense.minimize,
+            options,
+            {
+                unitCost: true,
+                minTotalValue: globalMin,
+                maxTotalValue: globalMax,
+                timeLimit: 0.6,
+            },
+        );
+        if (minItemRes.status === "optimal" || minItemRes.status === "timelimit") {
+            minItems = Math.min(minItems, minItemRes.totalItems);
+            if (minItemRes.status !== "optimal") itemRangeExact = false;
+        }
+
+        const maxItemRes = solveSingleDirection(
+            highs,
+            activeVars,
+            clues,
+            knownGroups,
+            qMax,
+            highs.constants.objectiveSense.maximize,
+            options,
+            {
+                unitCost: true,
+                minTotalValue: globalMin,
+                maxTotalValue: globalMax,
+                timeLimit: 0.6,
+            },
+        );
+        if (maxItemRes.status === "optimal" || maxItemRes.status === "timelimit") {
+            maxItems = Math.max(maxItems, maxItemRes.totalItems);
+            if (maxItemRes.status !== "optimal") itemRangeExact = false;
+        }
+
+        if (options.minArea < options.maxArea) {
+            const minAreaRes = solveSingleDirection(
+                highs,
+                activeVars,
+                clues,
+                knownGroups,
+                qMax,
+                highs.constants.objectiveSense.minimize,
+                options,
+                {
+                    areaCost: true,
+                    minTotalValue: globalMin,
+                    maxTotalValue: globalMax,
+                    timeLimit: 0.5,
+                },
+            );
+            if (minAreaRes.status === "optimal" || minAreaRes.status === "timelimit") {
+                minAreaFound = Math.min(minAreaFound, minAreaRes.totalArea);
+            }
+
+            const maxAreaRes = solveSingleDirection(
+                highs,
+                activeVars,
+                clues,
+                knownGroups,
+                qMax,
+                highs.constants.objectiveSense.maximize,
+                options,
+                {
+                    areaCost: true,
+                    minTotalValue: globalMin,
+                    maxTotalValue: globalMax,
+                    timeLimit: 0.5,
+                },
+            );
+            if (maxAreaRes.status === "optimal" || maxAreaRes.status === "timelimit") {
+                maxAreaFound = Math.max(maxAreaFound, maxAreaRes.totalArea);
+            }
+        }
+    }
+
     const { priceOptions, priceOptionsComplete } = enumeratePriceOptions(
         highs,
         solverItems,
@@ -1254,6 +1414,11 @@ export function solveCrateValue(highs, solverItems, clues, rawOptions = {}, know
         minValue: globalMin,
         maxValue: globalMax,
         isPointExact: globalMin === globalMax,
+        minArea: minAreaFound,
+        maxArea: maxAreaFound,
+        minItems,
+        maxItems,
+        isItemRangeExact: itemRangeExact,
         minSolution: bestMinSolution,
         maxSolution: bestMaxSolution,
         priceOptions,
